@@ -1,6 +1,9 @@
 package de.blockspiel;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -8,29 +11,42 @@ public class DifficultyScreen extends Screen {
     private final String prefix;
 
     DifficultyScreen(String prefix) {
-        super(Component.literal("Zeit wählen"));
+        super(Component.literal("Schwierigkeit"));
         this.prefix = prefix;
     }
 
     @Override
     protected void init() {
-        if (prefix.equals("void ")) {
-            add("Einfach (5 Blöcke)", "einfach", -30);
-            add("Mittel (10 Blöcke)", "mittel", 0);
-            add("Schwer (15 Blöcke)", "schwer", 30);
-            add("Ultra Hard (20 Blöcke)", "ultra", 60);
-            return;
-        }
-        add("Einfach (10 Minuten)", "einfach", -30);
-        add("Mittel (7 Minuten)", "mittel", 0);
-        add("Schwer (5 Minuten)", "schwer", 30);
-        add("Ultra Hard (3 Minuten)", "ultra", 60);
+        boolean isVoid = prefix.equals("void ");
+        boolean isRun = prefix.equals("run ");
+        String name = isVoid ? "☠ BLOCKVOID" : isRun ? "⚒ BLOCKRUN" : "⚔ BLOCKGAME";
+        text(Component.literal(name).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), -78);
+        text(Component.literal("Wie schwer soll es sein?").withStyle(ChatFormatting.GRAY), -64);
+
+        add("★☆☆☆  Einfach", ChatFormatting.GREEN, "einfach",
+                isVoid ? "5 Blöcke zur Auswahl" : isRun ? "10 Minuten pro Block" : "Neuer Block alle 10 Minuten", -46);
+        add("★★☆☆  Mittel", ChatFormatting.YELLOW, "mittel",
+                isVoid ? "10 Blöcke zur Auswahl" : isRun ? "7 Minuten pro Block" : "Neuer Block alle 7 Minuten", -22);
+        add("★★★☆  Schwer", ChatFormatting.RED, "schwer",
+                isVoid ? "15 Blöcke zur Auswahl" : isRun ? "5 Minuten, Herzverlust" : "Neuer Block alle 5 Minuten, Herzverlust", 2);
+        add("☠☠☠☠  ULTRA HARD", ChatFormatting.DARK_RED, "ultra",
+                isVoid ? "20 Blöcke zur Auswahl" : isRun ? "3 Minuten, Herzverlust" : "3 Minuten, Blöcke sammeln sich an", 26);
+
+        addRenderableWidget(Button.builder(Component.literal("← Zurück"),
+                        b -> minecraft.gui.setScreen(new GameScreen()))
+                .bounds(width / 2 - 50, height / 2 + 58, 100, 20).build());
     }
 
-    private void add(String label, String command, int offset) {
-        addRenderableWidget(Button.builder(Component.literal(label), b -> {
+    private void add(String label, ChatFormatting color, String command, String tip, int offset) {
+        addRenderableWidget(Button.builder(Component.literal(label).withStyle(color, ChatFormatting.BOLD), b -> {
             minecraft.player.connection.sendCommand("blockspiel " + prefix + command);
             onClose();
-        }).bounds(width / 2 - 100, height / 2 - 10 + offset, 200, 20).build());
+        }).tooltip(Tooltip.create(Component.literal(tip)))
+                .bounds(width / 2 - 120, height / 2 + offset, 240, 20).build());
+    }
+
+    private void text(Component component, int offset) {
+        int w = font.width(component);
+        addRenderableWidget(new StringWidget(width / 2 - w / 2, height / 2 + offset, w, 12, component, font));
     }
 }

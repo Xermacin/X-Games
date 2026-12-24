@@ -1,20 +1,20 @@
 package de.blockspiel;
 
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import javax.imageio.ImageIO;
+import java.util.Comparator;
+import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 
-// Blockvoid: ein selbst erzeugtes Texturpaket, in dem alles schwarz ist.
+// Blockvoid: ein selbst erzeugtes Paket, dessen Shader alles schwarz-weiß zeichnen.
 final class VoidPack {
     private static final String ID = "file/blockvoid";
-    private static int seen = -1;
+    private static final String[] SHADERS = {"terrain", "block", "entity", "item", "particle", "clouds"};
 
     private static boolean broken;
 
@@ -25,21 +25,14 @@ final class VoidPack {
         } catch (Exception e) {
             broken = true;
             e.printStackTrace();
-            if (client.player != null && client.player.connection != null) Blockspiel.voidActive = false;
         }
     }
 
-    private static void update(Minecraft client) {
+    private static void update(Minecraft client) throws IOException {
         boolean wanted = client.player != null && Blockspiel.voidActive;
         boolean active = client.getResourcePackRepository().getSelectedIds().contains(ID);
-        if (wanted && client.gui.screen() == null && (!active || seen != Blockspiel.voidVersion)) {
-            seen = Blockspiel.voidVersion;
-            try {
-                build(client);
-            } catch (IOException e) {
-                e.printStackTrace();
-                return;
-            }
+        if (wanted && !active && client.gui.screen() == null) {
+            build(client);
             client.getResourcePackRepository().reload();
             client.getResourcePackRepository().addPack(ID);
             client.reloadResourcePacks();
@@ -51,48 +44,37 @@ final class VoidPack {
 
     private static void build(Minecraft client) throws IOException {
         Path root = client.getResourcePackDirectory().resolve("blockvoid");
-        Files.createDirectories(root);
+        // Alte Dateien (schwarze Texturen) wegräumen.
+        if (Files.exists(root)) {
+            try (Stream<Path> files = Files.walk(root)) {
+                for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
+            }
+        }
+        Path folder = root.resolve("assets/minecraft/shaders/core");
+        Files.createDirectories(folder);
         Files.writeString(root.resolve("pack.mcmeta"),
                 "{\"pack\":{\"description\":\"Blockvoid\",\"min_format\":65,\"max_format\":999}}");
-        for (String folder : new String[] {"textures/block", "textures/item", "textures/entity"}) {
-            for (Identifier id : client.getResourceManager()
-                    .listResources(folder, i -> i.getPath().endsWith(".png")).keySet()) {
-                Path target = root.resolve("assets").resolve(id.getNamespace()).resolve(id.getPath());
-                boolean visible = folder.equals("textures/entity") ? Blockspiel.mobsVisible
-                        : folder.equals("textures/item") && Blockspiel.itemsVisible || revealed(id.getPath());
-                if (visible) {
-                    Files.deleteIfExists(target);
-                } else if (!Files.exists(target)) {
-                    // Unterste Ebene = Original, nicht unsere schwarze Kopie.
-                    Resource original = client.getResourceManager().getResourceStack(id).get(0);
-                    black(original, target);
-                }
+        for (String name : SHADERS) {
+            Identifier id = Identifier.parse("minecraft:shaders/core/" + name + ".fsh");
+            // Unterste Ebene = der originale Shader von Minecraft.
+            Resource original = client.getResourceManager().getResourceStack(id).get(0);
+            try (InputStream in = original.open()) {
+                String code = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                Files.writeString(folder.resolve(name + ".fsh"), gray(code));
             }
         }
     }
 
-    // Gehört die Textur zu einem gefundenen Block? Der längste passende Blockname zählt.
-    private static boolean revealed(String path) {
-        String name = path.substring(path.lastIndexOf('/') + 1, path.length() - 4);
-        String owner = "";
-        for (Identifier block : BuiltInRegistries.BLOCK.keySet()) {
-            String n = block.getPath();
-            if (n.length() > owner.length() && (name.equals(n) || name.startsWith(n + "_"))) owner = n;
-        }
-        return Blockspiel.revealed.contains(owner);
-    }
+    // Die alte main-Funktion läuft zuerst, danach wird die Farbe zu Grau.
+    private static String gray(String code) {
+        return code.replace("void main()", "void colored_main()") + """
 
-    // Farbe weg, Durchsichtigkeit bleibt.
-    private static void black(Resource resource, Path target) throws IOException {
-        try (InputStream in = resource.open()) {
-            BufferedImage image = ImageIO.read(in);
-            if (image == null) return;
-            BufferedImage result = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_ARGB);
-            for (int x = 0; x < image.getWidth(); x++)
-                for (int y = 0; y < image.getHeight(); y++)
-                    result.setRGB(x, y, image.getRGB(x, y) & 0xFF000000);
-            Files.createDirectories(target.getParent());
-            ImageIO.write(result, "png", target.toFile());
-        }
+                void main() {
+                    colored_main();
+                #ifndef OIT_ALPHA_ONLY
+                    fragColor.rgb = vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)));
+                #endif
+                }
+                """;
     }
 }

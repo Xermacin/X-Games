@@ -22,7 +22,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -32,8 +32,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -54,6 +52,7 @@ public class Blockspiel implements ModInitializer {
     private static final int RADIUS = 8;              // Chunks um den Spieler
 
     private final Random random = new Random();
+    private final VoidFx voidFx = new VoidFx();
     private final Set<Block> banned = new LinkedHashSet<>();
     private boolean running;
     private boolean paused;
@@ -123,8 +122,6 @@ public class Blockspiel implements ModInitializer {
 
     public static volatile boolean voidActive;
     static volatile int voidVersion;
-    static volatile boolean itemsVisible;
-    static volatile boolean mobsVisible;
     private int choices = 10;             // so viele Blöcke sind rot umrandet
     private final List<BlockPos> marks = new ArrayList<>();
     private BlockPos voidPos;              // nur dieser umrandete Block zählt
@@ -169,6 +166,7 @@ public class Blockspiel implements ModInitializer {
                         .then(Commands.literal("ultra").executes(ctx -> choose(ctx.getSource().getServer(), 3, 11 * 16, true, 20)))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
         ServerTickEvents.END_SERVER_TICK.register(this::safeTick);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> voidFx.clear());
     }
 
     // Schwierigkeit zählt nur beim ersten Start.
@@ -421,7 +419,6 @@ public class Blockspiel implements ModInitializer {
             start(server);
             revealed.clear();
             for (Block block : found) revealed.add(BuiltInRegistries.BLOCK.getKey(block).getPath());
-            light();
             voidActive = true;
             voidVersion++;
         }
@@ -468,15 +465,14 @@ public class Blockspiel implements ModInitializer {
         ticksLeft = (rarity == 0 ? 2 : rarity == 1 ? 3 : 4) * 60 * 20;
     }
 
-    // Rote Umrandung aus Partikeln: alle 12 Kanten.
+    // Leuchtende weiße Umrandung: alle 12 Kanten (auch im Dunkeln sichtbar).
     private void outline(ServerLevel level, BlockPos p) {
-        DustParticleOptions red = new DustParticleOptions(0xFF0000, 0.8F);
         for (double t = 0; t <= 1; t += 0.5)
             for (int a = 0; a <= 1; a++)
                 for (int b = 0; b <= 1; b++) {
-                    level.sendParticles(red, p.getX() + t, p.getY() + a, p.getZ() + b, 1, 0, 0, 0, 0);
-                    level.sendParticles(red, p.getX() + a, p.getY() + t, p.getZ() + b, 1, 0, 0, 0, 0);
-                    level.sendParticles(red, p.getX() + a, p.getY() + b, p.getZ() + t, 1, 0, 0, 0, 0);
+                    level.sendParticles(ParticleTypes.END_ROD, p.getX() + t, p.getY() + a, p.getZ() + b, 1, 0, 0, 0, 0);
+                    level.sendParticles(ParticleTypes.END_ROD, p.getX() + a, p.getY() + t, p.getZ() + b, 1, 0, 0, 0, 0);
+                    level.sendParticles(ParticleTypes.END_ROD, p.getX() + a, p.getY() + b, p.getZ() + t, 1, 0, 0, 0, 0);
                 }
     }
 
@@ -488,12 +484,6 @@ public class Blockspiel implements ModInitializer {
         return 1;
     }
 
-    // Jeder 5. Fund macht mehr sichtbar: erst Items, dann Mobs.
-    private void light() {
-        itemsVisible = found.size() >= 5;
-        mobsVisible = found.size() >= 10;
-    }
-
     private void shadowHunter(MinecraftServer server) {
         String[] mobs = {"zombie", "skeleton", "spider", "creeper", "cow", "pig", "sheep"};
         for (ServerPlayer player : server.getPlayerList().getPlayers())
@@ -502,23 +492,7 @@ public class Blockspiel implements ModInitializer {
         say(server, "Ein Schattenjäger ist da...");
     }
 
-    // Nur Licht und Donner: kein Schaden, kein Feuer.
-    private void flash(MinecraftServer server) {
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            ServerLevel level = (ServerLevel) player.level();
-            var entity = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("lightning_bolt"))
-                    .create(level, EntitySpawnReason.TRIGGERED);
-            if (entity instanceof LightningBolt bolt) {
-                bolt.setVisualOnly(true);
-                bolt.setPos(player.getX() + random.nextInt(81) - 40, player.getY(),
-                        player.getZ() + random.nextInt(81) - 40);
-                level.addFreshEntity(bolt);
-            }
-        }
-    }
-
     private void tickVoid(MinecraftServer server) {
-        if (random.nextInt(100) == 0) flash(server);   // etwa alle 5 Sekunden
         if (voidBlock != null && server.getTickCount() % 40 == 0) {
             // Zu weit weg: neue Umrandungen in der Nähe, die Zeit läuft weiter.
             boolean close = server.getPlayerList().getPlayers().stream()
@@ -529,7 +503,7 @@ public class Blockspiel implements ModInitializer {
                 ticksLeft = left;
             }
         }
-        if (voidBlock != null && server.getTickCount() % 10 == 0) {
+        if (voidBlock != null && server.getTickCount() % 20 == 0) {
             for (ServerPlayer player : server.getPlayerList().getPlayers())
                 for (BlockPos mark : marks) outline((ServerLevel) player.level(), mark);
         }
@@ -561,9 +535,6 @@ public class Blockspiel implements ModInitializer {
             write(voidFile(server), found.stream()
                     .map(b -> BuiltInRegistries.BLOCK.getKey(b).toString()).toList());
             say(server, "Gefunden: " + voidBlock.getName().getString());
-            light();
-            if (found.size() == 5) say(server, "Licht: Items sind wieder sichtbar!");
-            if (found.size() == 10) say(server, "Licht: Mobs sind wieder sichtbar!");
             if (++streak % 3 == 0) {
                 jokers++;
                 say(server, "Joker erhalten! Taste J überspringt einen Block.");
@@ -853,6 +824,7 @@ public class Blockspiel implements ModInitializer {
     // Ein Fehler im Spiel soll Minecraft nicht abstürzen lassen.
     private void safeTick(MinecraftServer server) {
         try {
+            voidFx.tick(server);
             tick(server);
         } catch (Exception e) {
             e.printStackTrace();
