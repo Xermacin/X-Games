@@ -23,6 +23,7 @@ public class BlockspielClient implements ClientModInitializer {
                 "key.blockspiel.list", InputConstants.Type.KEYBOARD, InputConstants.KEY_M, category));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            VoidPack.tick(client);
             if (seenTask != Blockspiel.taskPopups && client.player != null && client.gui.screen() == null) {
                 seenTask = Blockspiel.taskPopups;
                 if (Blockspiel.taskOpen) client.gui.setScreen(new TaskScreen());

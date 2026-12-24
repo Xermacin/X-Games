@@ -118,6 +118,10 @@ public class Blockspiel implements ModInitializer {
     private Block voidBlock;
     private final Set<Block> found = new LinkedHashSet<>();
 
+    static volatile boolean voidActive;
+    static volatile int voidVersion;
+    static final Set<String> revealed = new java.util.concurrent.CopyOnWriteArraySet<>();
+
     // Nur craftbare Blöcke. Werkbank, Bretter und Ofen fehlen absichtlich.
     private static final List<String> RUN_BLOCKS = List.of(
             "torch", "ladder", "chest", "composter", "barrel", "oak_fence", "oak_door", "oak_stairs",
@@ -399,6 +403,10 @@ public class Blockspiel implements ModInitializer {
             range = 8 * 16;
             ultra = false;
             start(server);
+            revealed.clear();
+            for (Block block : found) revealed.add(BuiltInRegistries.BLOCK.getKey(block).getPath());
+            voidActive = true;
+            voidVersion++;
         }
         return 1;
     }
@@ -431,6 +439,8 @@ public class Blockspiel implements ModInitializer {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             if (player.isSpectator() || !player.isAlive() || !touches(player, Set.of(voidBlock))) continue;
             found.add(voidBlock);
+            revealed.add(BuiltInRegistries.BLOCK.getKey(voidBlock).getPath());
+            voidVersion++;
             write(voidFile(server), found.stream()
                     .map(b -> BuiltInRegistries.BLOCK.getKey(b).toString()).toList());
             say(server, "Gefunden: " + voidBlock.getName().getString());
@@ -863,6 +873,7 @@ public class Blockspiel implements ModInitializer {
         runBlock = null;
         locked.clear();
         voidMode = false;
+        voidActive = false;
         voidBlock = null;
         found.clear();
         current = previous = lost = null;
