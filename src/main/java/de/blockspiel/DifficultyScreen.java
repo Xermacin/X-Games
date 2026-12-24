@@ -14,6 +14,13 @@ public class DifficultyScreen extends Screen {
 
     @Override
     protected void init() {
+        if (prefix.equals("void ")) {
+            add("Einfach (5 Blöcke)", "einfach", -30);
+            add("Mittel (10 Blöcke)", "mittel", 0);
+            add("Schwer (15 Blöcke)", "schwer", 30);
+            add("Ultra Hard (20 Blöcke)", "ultra", 60);
+            return;
+        }
         add("Einfach (10 Minuten)", "einfach", -30);
         add("Mittel (7 Minuten)", "mittel", 0);
         add("Schwer (5 Minuten)", "schwer", 30);

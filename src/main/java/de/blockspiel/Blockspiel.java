@@ -22,6 +22,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -31,6 +32,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -118,8 +121,14 @@ public class Blockspiel implements ModInitializer {
     private Block voidBlock;
     private final Set<Block> found = new LinkedHashSet<>();
 
-    static volatile boolean voidActive;
+    public static volatile boolean voidActive;
     static volatile int voidVersion;
+    static volatile boolean itemsVisible;
+    static volatile boolean mobsVisible;
+    private int choices = 10;             // so viele Blöcke sind rot umrandet
+    private final List<BlockPos> marks = new ArrayList<>();
+    private int streak;                   // Funde hintereinander
+    private int jokers;
     static final Set<String> revealed = new java.util.concurrent.CopyOnWriteArraySet<>();
 
     // Nur craftbare Blöcke. Werkbank, Bretter und Ofen fehlen absichtlich.
@@ -144,7 +153,12 @@ public class Blockspiel implements ModInitializer {
                                 .then(Commands.literal("mittel").executes(ctx -> chooseRun(ctx.getSource().getServer(), 7)))
                                 .then(Commands.literal("schwer").executes(ctx -> chooseRun(ctx.getSource().getServer(), 5)))
                                 .then(Commands.literal("ultra").executes(ctx -> chooseRun(ctx.getSource().getServer(), 3))))
-                        .then(Commands.literal("void").executes(ctx -> chooseVoid(ctx.getSource().getServer())))
+                        .then(Commands.literal("void")
+                                .then(Commands.literal("einfach").executes(ctx -> chooseVoid(ctx.getSource().getServer(), 5)))
+                                .then(Commands.literal("mittel").executes(ctx -> chooseVoid(ctx.getSource().getServer(), 10)))
+                                .then(Commands.literal("schwer").executes(ctx -> chooseVoid(ctx.getSource().getServer(), 15)))
+                                .then(Commands.literal("ultra").executes(ctx -> chooseVoid(ctx.getSource().getServer(), 20))))
+                        .then(Commands.literal("joker").executes(ctx -> useJoker(ctx.getSource().getServer())))
                         .then(Commands.literal("kurz").executes(ctx -> shorten()))
                         .then(Commands.literal("aufgabe").executes(ctx -> answer(ctx.getSource().getServer(), true)))
                         .then(Commands.literal("wuerfel").executes(ctx -> answer(ctx.getSource().getServer(), false)))
@@ -395,8 +409,9 @@ public class Blockspiel implements ModInitializer {
         return 1;
     }
 
-    private int chooseVoid(MinecraftServer server) {
+    private int chooseVoid(MinecraftServer server, int count) {
         if (!running && !paused) {
+            choices = count;
             voidMode = true;
             runMode = false;
             interval = 3 * 60 * 20;
@@ -405,33 +420,115 @@ public class Blockspiel implements ModInitializer {
             start(server);
             revealed.clear();
             for (Block block : found) revealed.add(BuiltInRegistries.BLOCK.getKey(block).getPath());
+            light();
             voidActive = true;
             voidVersion++;
         }
         return 1;
     }
 
-    // Nur Blöcke, die wirklich in der Nähe vorkommen, damit man sie finden kann.
+    // Sucht in der Nähe verschiedene sichtbare Blöcke, einer davon ist der geheime.
     private void nextVoidBlock(MinecraftServer server) {
         ticksLeft = interval;
+        marks.clear();
+        voidBlock = null;
+        List<ServerPlayer> players = server.getPlayerList().getPlayers();
+        if (players.isEmpty()) return;
+        ServerPlayer player = players.get(0);
+        ServerLevel level = (ServerLevel) player.level();
         currentZone = zone(server);
-        List<Block> possible = new ArrayList<>();
-        for (Block block : nearby(server)) {
+        Set<Block> underFeet = touched(server);
+        Map<Block, List<BlockPos>> spots = new HashMap<>();
+        BlockPos center = player.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(center.offset(-20, -8, -20), center.offset(20, 8, 20))) {
+            Block block = level.getBlockState(pos).getBlock();
             String n = BuiltInRegistries.BLOCK.getKey(block).getPath();
             if (block.defaultBlockState().isAir() || EXCLUDED.contains(n) || !fits(n)) continue;
-            if (banned.contains(block) || found.contains(block)) continue;
-            // Nicht der Block, den gerade jemand berührt.
-            if (server.getPlayerList().getPlayers().stream().anyMatch(p -> touches(p, Set.of(block)))) continue;
-            possible.add(block);
+            if (banned.contains(block) || found.contains(block) || underFeet.contains(block)) continue;
+            // Nur Blöcke mit Luft daneben, sonst sieht man die Umrandung nicht.
+            if (!level.getBlockState(pos.above()).isAir() && !level.getBlockState(pos.north()).isAir()
+                    && !level.getBlockState(pos.south()).isAir() && !level.getBlockState(pos.east()).isAir()
+                    && !level.getBlockState(pos.west()).isAir()) continue;
+            spots.computeIfAbsent(block, k -> new ArrayList<>()).add(pos.immutable());
         }
-        voidBlock = possible.isEmpty() ? null : possible.get(random.nextInt(possible.size()));
-        if (voidBlock != null) {
-            int rarity = tier(voidBlock);   // 3, 5 oder 8 Minuten
-            ticksLeft = (rarity == 0 ? 3 : rarity == 1 ? 5 : 8) * 60 * 20;
+        List<Block> types = new ArrayList<>(spots.keySet());
+        Collections.shuffle(types, random);
+        types = types.subList(0, Math.min(choices, types.size()));
+        if (types.isEmpty()) return;
+        for (Block block : types) {
+            List<BlockPos> list = spots.get(block);
+            marks.add(list.get(random.nextInt(list.size())));
+        }
+        voidBlock = types.get(random.nextInt(types.size()));
+        int rarity = tier(voidBlock);   // 3, 5 oder 8 Minuten
+        ticksLeft = (rarity == 0 ? 3 : rarity == 1 ? 5 : 8) * 60 * 20;
+    }
+
+    // Rote Umrandung aus Partikeln: alle 12 Kanten.
+    private void outline(ServerLevel level, BlockPos p) {
+        DustParticleOptions red = new DustParticleOptions(0xFF0000, 0.8F);
+        for (double t = 0; t <= 1; t += 0.5)
+            for (int a = 0; a <= 1; a++)
+                for (int b = 0; b <= 1; b++) {
+                    level.sendParticles(red, p.getX() + t, p.getY() + a, p.getZ() + b, 1, 0, 0, 0, 0);
+                    level.sendParticles(red, p.getX() + a, p.getY() + t, p.getZ() + b, 1, 0, 0, 0, 0);
+                    level.sendParticles(red, p.getX() + a, p.getY() + b, p.getZ() + t, 1, 0, 0, 0, 0);
+                }
+    }
+
+    private int useJoker(MinecraftServer server) {
+        if (!voidMode || !running || jokers <= 0) return 0;
+        jokers--;
+        say(server, "Joker benutzt: Block übersprungen.");
+        nextVoidBlock(server);
+        return 1;
+    }
+
+    // Jeder 5. Fund macht mehr sichtbar: erst Items, dann Mobs.
+    private void light() {
+        itemsVisible = found.size() >= 5;
+        mobsVisible = found.size() >= 10;
+    }
+
+    private void shadowHunter(MinecraftServer server) {
+        String[] mobs = {"zombie", "skeleton", "spider", "creeper", "cow", "pig", "sheep"};
+        for (ServerPlayer player : server.getPlayerList().getPlayers())
+            run(server, "execute at " + player.getStringUUID() + " run summon "
+                    + mobs[random.nextInt(mobs.length)] + " ~6 ~1 ~");
+        say(server, "Ein Schattenjäger ist da...");
+    }
+
+    // Nur Licht und Donner: kein Schaden, kein Feuer.
+    private void flash(MinecraftServer server) {
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            ServerLevel level = (ServerLevel) player.level();
+            var entity = BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse("lightning_bolt"))
+                    .create(level, EntitySpawnReason.TRIGGERED);
+            if (entity instanceof LightningBolt bolt) {
+                bolt.setVisualOnly(true);
+                bolt.setPos(player.getX() + random.nextInt(81) - 40, player.getY(),
+                        player.getZ() + random.nextInt(81) - 40);
+                level.addFreshEntity(bolt);
+            }
         }
     }
 
     private void tickVoid(MinecraftServer server) {
+        if (random.nextInt(100) == 0) flash(server);   // etwa alle 5 Sekunden
+        if (voidBlock != null && server.getTickCount() % 40 == 0) {
+            // Zu weit weg: neue Umrandungen in der Nähe, die Zeit läuft weiter.
+            boolean close = server.getPlayerList().getPlayers().stream()
+                    .anyMatch(p -> marks.stream().anyMatch(m -> p.blockPosition().distSqr(m) < 40 * 40));
+            if (!close) {
+                int left = ticksLeft;
+                nextVoidBlock(server);
+                ticksLeft = left;
+            }
+        }
+        if (voidBlock != null && server.getTickCount() % 10 == 0) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers())
+                for (BlockPos mark : marks) outline((ServerLevel) player.level(), mark);
+        }
         if (voidBlock == null) {
             if (server.getTickCount() % 100 == 0) nextVoidBlock(server);
             return;
@@ -444,6 +541,13 @@ public class Blockspiel implements ModInitializer {
             write(voidFile(server), found.stream()
                     .map(b -> BuiltInRegistries.BLOCK.getKey(b).toString()).toList());
             say(server, "Gefunden: " + voidBlock.getName().getString());
+            light();
+            if (found.size() == 5) say(server, "Licht: Items sind wieder sichtbar!");
+            if (found.size() == 10) say(server, "Licht: Mobs sind wieder sichtbar!");
+            if (++streak % 3 == 0) {
+                jokers++;
+                say(server, "Joker erhalten! Taste J überspringt einen Block.");
+            }
             nextVoidBlock(server);
             return;
         }
@@ -453,12 +557,14 @@ public class Blockspiel implements ModInitializer {
             write(historyFile(server), history);
             banned.add(voidBlock);
             save(server);
+            streak = 0;
+            shadowHunter(server);
             nextVoidBlock(server);
             return;
         }
         if (ticksLeft % 20 == 0) {
             int s = ticksLeft / 20;
-            String text = String.format("%02d:%02d | Gefunden: %d", s / 60, s % 60, found.size());
+            String text = String.format("%02d:%02d | Gefunden: %d | Joker: %d", s / 60, s % 60, found.size(), jokers);
             for (ServerPlayer player : server.getPlayerList().getPlayers())
                 player.sendOverlayMessage(Component.literal(text));
         }
@@ -876,6 +982,8 @@ public class Blockspiel implements ModInitializer {
         voidActive = false;
         voidBlock = null;
         found.clear();
+        marks.clear();
+        streak = jokers = 0;
         current = previous = lost = null;
         try {
             diceUsed = Files.exists(diceFile(server));

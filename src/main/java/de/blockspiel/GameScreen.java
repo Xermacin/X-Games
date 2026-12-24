@@ -13,10 +13,7 @@ public class GameScreen extends Screen {
     protected void init() {
         add("Blockgame", "", -25);
         add("Blockrun", "run ", 5);
-        addRenderableWidget(Button.builder(Component.literal("Blockvoid"), b -> {
-            minecraft.player.connection.sendCommand("blockspiel void");
-            onClose();
-        }).bounds(width / 2 - 100, height / 2 + 35, 200, 20).build());
+        add("Blockvoid", "void ", 35);
     }
 
     private void add(String label, String prefix, int offset) {

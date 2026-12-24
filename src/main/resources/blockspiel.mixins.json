@@ -1,0 +1,6 @@
+{
+  "required": false,
+  "package": "de.blockspiel.mixin",
+  "client": ["SkyMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

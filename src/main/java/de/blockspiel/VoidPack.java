@@ -45,7 +45,9 @@ final class VoidPack {
             for (Identifier id : client.getResourceManager()
                     .listResources(folder, i -> i.getPath().endsWith(".png")).keySet()) {
                 Path target = root.resolve("assets").resolve(id.getNamespace()).resolve(id.getPath());
-                if (!folder.equals("textures/entity") && revealed(id.getPath())) {
+                boolean visible = folder.equals("textures/entity") ? Blockspiel.mobsVisible
+                        : folder.equals("textures/item") && Blockspiel.itemsVisible || revealed(id.getPath());
+                if (visible) {
                     Files.deleteIfExists(target);
                 } else if (!Files.exists(target)) {
                     // Unterste Ebene = Original, nicht unsere schwarze Kopie.

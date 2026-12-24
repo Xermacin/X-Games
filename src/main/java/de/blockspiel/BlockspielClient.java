@@ -22,6 +22,9 @@ public class BlockspielClient implements ClientModInitializer {
         KeyMapping list = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.blockspiel.list", InputConstants.Type.KEYBOARD, InputConstants.KEY_M, category));
 
+        KeyMapping joker = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.blockspiel.joker", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, category));
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             VoidPack.tick(client);
             if (seenTask != Blockspiel.taskPopups && client.player != null && client.gui.screen() == null) {
@@ -41,6 +44,9 @@ public class BlockspielClient implements ClientModInitializer {
             while (list.consumeClick()) {
                 if (client.player != null && client.gui.screen() == null && Blockspiel.history.size() >= 2)
                     client.gui.setScreen(new HistoryScreen(0));
+            }
+            while (joker.consumeClick()) {
+                if (client.player != null) client.player.connection.sendCommand("blockspiel joker");
             }
             while (key.consumeClick()) {
                 if (client.player == null) continue;
