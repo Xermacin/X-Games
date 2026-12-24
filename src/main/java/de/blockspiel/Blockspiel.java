@@ -127,6 +127,7 @@ public class Blockspiel implements ModInitializer {
     static volatile boolean mobsVisible;
     private int choices = 10;             // so viele Blöcke sind rot umrandet
     private final List<BlockPos> marks = new ArrayList<>();
+    private BlockPos voidPos;              // nur dieser umrandete Block zählt
     private int streak;                   // Funde hintereinander
     private int jokers;
     static final Set<String> revealed = new java.util.concurrent.CopyOnWriteArraySet<>();
@@ -445,6 +446,7 @@ public class Blockspiel implements ModInitializer {
             String n = BuiltInRegistries.BLOCK.getKey(block).getPath();
             if (block.defaultBlockState().isAir() || EXCLUDED.contains(n) || !fits(n)) continue;
             if (banned.contains(block) || found.contains(block) || underFeet.contains(block)) continue;
+            if (pos.distSqr(center) < 10 * 10) continue;
             // Nur Blöcke mit Luft daneben, sonst sieht man die Umrandung nicht.
             if (!level.getBlockState(pos.above()).isAir() && !level.getBlockState(pos.north()).isAir()
                     && !level.getBlockState(pos.south()).isAir() && !level.getBlockState(pos.east()).isAir()
@@ -459,9 +461,11 @@ public class Blockspiel implements ModInitializer {
             List<BlockPos> list = spots.get(block);
             marks.add(list.get(random.nextInt(list.size())));
         }
-        voidBlock = types.get(random.nextInt(types.size()));
-        int rarity = tier(voidBlock);   // 3, 5 oder 8 Minuten
-        ticksLeft = (rarity == 0 ? 3 : rarity == 1 ? 5 : 8) * 60 * 20;
+        int chosen = random.nextInt(types.size());
+        voidBlock = types.get(chosen);
+        voidPos = marks.get(chosen);
+        int rarity = tier(voidBlock);   // 2, 3 oder 4 Minuten
+        ticksLeft = (rarity == 0 ? 2 : rarity == 1 ? 3 : 4) * 60 * 20;
     }
 
     // Rote Umrandung aus Partikeln: alle 12 Kanten.
@@ -533,8 +537,24 @@ public class Blockspiel implements ModInitializer {
             if (server.getTickCount() % 100 == 0) nextVoidBlock(server);
             return;
         }
+        List<ServerPlayer> online = server.getPlayerList().getPlayers();
+        if (!online.isEmpty() && ((ServerLevel) online.get(0).level()).getBlockState(voidPos).getBlock() != voidBlock) {
+            int left = ticksLeft;
+            nextVoidBlock(server);
+            ticksLeft = left;
+            return;
+        }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (player.isSpectator() || !player.isAlive() || !touches(player, Set.of(voidBlock))) continue;
+            if (player.isSpectator() || !player.isAlive()) continue;
+            AABB box = player.getBoundingBox().inflate(0.05);
+            // Falscher umrandeter Block: 30 Sekunden weg.
+            for (BlockPos mark : new ArrayList<>(marks)) {
+                if (mark.equals(voidPos) || !box.intersects(new AABB(mark))) continue;
+                marks.remove(mark);
+                ticksLeft = Math.max(1, ticksLeft - 30 * 20);
+                say(server, "Falscher Block! -30 Sekunden");
+            }
+            if (!box.intersects(new AABB(voidPos))) continue;
             found.add(voidBlock);
             revealed.add(BuiltInRegistries.BLOCK.getKey(voidBlock).getPath());
             voidVersion++;
