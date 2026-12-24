@@ -167,7 +167,7 @@ public class Blockspiel implements ModInitializer {
                         .then(Commands.literal("schwer").executes(ctx -> choose(ctx.getSource().getServer(), 5, 11 * 16, false, 15)))
                         .then(Commands.literal("ultra").executes(ctx -> choose(ctx.getSource().getServer(), 3, 11 * 16, true, 20)))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
-        ServerTickEvents.END_SERVER_TICK.register(this::tick);
+        ServerTickEvents.END_SERVER_TICK.register(this::safeTick);
     }
 
     // Schwierigkeit zählt nur beim ersten Start.
@@ -828,6 +828,18 @@ public class Blockspiel implements ModInitializer {
                 }
         }
         return found;
+    }
+
+    // Ein Fehler im Spiel soll Minecraft nicht abstürzen lassen.
+    private void safeTick(MinecraftServer server) {
+        try {
+            tick(server);
+        } catch (Exception e) {
+            e.printStackTrace();
+            running = false;
+            paused = true;
+            say(server, "Blockspiel-Fehler (pausiert): " + e);
+        }
     }
 
     private void tick(MinecraftServer server) {

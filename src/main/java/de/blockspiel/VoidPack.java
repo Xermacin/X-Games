@@ -16,7 +16,20 @@ final class VoidPack {
     private static final String ID = "file/blockvoid";
     private static int seen = -1;
 
+    private static boolean broken;
+
     static void tick(Minecraft client) {
+        if (broken) return;
+        try {
+            update(client);
+        } catch (Exception e) {
+            broken = true;
+            e.printStackTrace();
+            if (client.player != null && client.player.connection != null) Blockspiel.voidActive = false;
+        }
+    }
+
+    private static void update(Minecraft client) {
         boolean wanted = client.player != null && Blockspiel.voidActive;
         boolean active = client.getResourcePackRepository().getSelectedIds().contains(ID);
         if (wanted && client.gui.screen() == null && (!active || seen != Blockspiel.voidVersion)) {
