@@ -55,6 +55,7 @@ public class Blockspiel implements ModInitializer {
     private final Random random = new Random();
     private final VoidFx voidFx = new VoidFx();
     private final Hunter hunter = new Hunter();
+    private final Stalker stalker = new Stalker();
     private final Set<Block> banned = new LinkedHashSet<>();
     private boolean running;
     private boolean paused;
@@ -164,6 +165,10 @@ public class Blockspiel implements ModInitializer {
                                 .then(Commands.literal("mittel").executes(ctx -> chooseVoid(ctx.getSource().getServer(), 10)))
                                 .then(Commands.literal("schwer").executes(ctx -> chooseVoid(ctx.getSource().getServer(), 15)))
                                 .then(Commands.literal("ultra").executes(ctx -> chooseVoid(ctx.getSource().getServer(), 20))))
+                        .then(Commands.literal("hunt")
+                                .then(Commands.literal("einfach").executes(ctx -> chooseHunt(ctx.getSource().getServer(), 0)))
+                                .then(Commands.literal("mittel").executes(ctx -> chooseHunt(ctx.getSource().getServer(), 1)))
+                                .then(Commands.literal("schwer").executes(ctx -> chooseHunt(ctx.getSource().getServer(), 2))))
                         .then(Commands.literal("joker").executes(ctx -> useJoker(ctx.getSource().getServer())))
                         .then(Commands.literal("kurz").executes(ctx -> shorten()))
                         .then(Commands.literal("aufgabe").executes(ctx -> answer(ctx.getSource().getServer(), true)))
@@ -173,6 +178,9 @@ public class Blockspiel implements ModInitializer {
                         .then(Commands.literal("schwer").executes(ctx -> choose(ctx.getSource().getServer(), 5, 11 * 16, false, 15)))
                         .then(Commands.literal("ultra").executes(ctx -> choose(ctx.getSource().getServer(), 3, 11 * 16, true, 20)))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
+        ServerLifecycleEvents.SERVER_STARTED.register(stalker::load);
+        ServerLifecycleEvents.SERVER_STOPPING.register(stalker::save);
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> stalker.allowDamage(entity, source));
         ServerTickEvents.END_SERVER_TICK.register(this::safeTick);
         // Im Nether kann einem kein Mob etwas tun.
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !(voidActive
@@ -412,6 +420,11 @@ public class Blockspiel implements ModInitializer {
     private void clear(Container container, Set<Item> items) {
         for (int i = 0; i < container.getContainerSize(); i++)
             if (items.contains(container.getItem(i).getItem())) container.setItem(i, ItemStack.EMPTY);
+    }
+
+    private int chooseHunt(MinecraftServer server, int level) {
+        if (!running && !paused && !stalker.active()) stalker.start(server, level);
+        return 1;
     }
 
     private int chooseRun(MinecraftServer server, int minutes) {
@@ -702,6 +715,10 @@ public class Blockspiel implements ModInitializer {
 
     // K: starten -> pausieren -> weiter
     private void start(MinecraftServer server) {
+        if (stalker.active()) {
+            stalker.togglePause(server);
+            return;
+        }
         if (running) {
             running = false;
             paused = true;
@@ -856,6 +873,7 @@ public class Blockspiel implements ModInitializer {
             voidFx.tick(server, running, 10 + choices, 48 - choices * 8 / 5);
             hunter.tick(server, running);
             tick(server);
+            stalker.tick(server);
         } catch (Exception e) {
             e.printStackTrace();
             running = false;

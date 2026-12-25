@@ -14,7 +14,7 @@ public class GameScreen extends Screen {
         super(Component.literal("Spiel wählen"));
     }
 
-    private static final int ENTRIES = 8;   // 3 Spiele + 5 x Coming Soon
+    private static final int ENTRIES = 8;   // 4 Spiele + 4 x Coming Soon
     private int scroll;
 
     @Override
@@ -31,6 +31,8 @@ public class GameScreen extends Screen {
                         "Zu langsam: Block weg und Slot gesperrt.", "run ", offset);
                 case 2 -> game("☠  BLOCKVOID", ChatFormatting.LIGHT_PURPLE, "Finde Blöcke in der Dunkelheit",
                         "Alles ist dunkel und schwarz-weiß. Nur Licht hilft.", "void ", offset);
+                case 3 -> game("☣  BLOCKHUNT", ChatFormatting.RED, "Er kommt. Immer.",
+                        "Eine Berührung und du bist tot.", "hunt ", offset);
                 default -> soon(offset);
             }
         }

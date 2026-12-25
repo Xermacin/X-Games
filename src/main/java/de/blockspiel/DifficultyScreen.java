@@ -19,9 +19,18 @@ public class DifficultyScreen extends Screen {
     protected void init() {
         boolean isVoid = prefix.equals("void ");
         boolean isRun = prefix.equals("run ");
-        String name = isVoid ? "☠ BLOCKVOID" : isRun ? "⚒ BLOCKRUN" : "⚔ BLOCKGAME";
+        boolean isHunt = prefix.equals("hunt ");
+        String name = isHunt ? "☣ BLOCKHUNT" : isVoid ? "☠ BLOCKVOID" : isRun ? "⚒ BLOCKRUN" : "⚔ BLOCKGAME";
         text(Component.literal(name).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), -78);
         text(Component.literal("Wie schwer soll es sein?").withStyle(ChatFormatting.GRAY), -64);
+
+        if (isHunt) {
+            add("★☆☆  Einfach", ChatFormatting.GREEN, "einfach", "Er ist sehr langsam", -46);
+            add("★★☆  Mittel", ChatFormatting.YELLOW, "mittel", "Er ist langsam", -22);
+            add("★★★  Schwer", ChatFormatting.RED, "schwer", "Er ist schneller und gräbt schneller", 2);
+            back();
+            return;
+        }
 
         add("★☆☆☆  Einfach", ChatFormatting.GREEN, "einfach",
                 isVoid ? "5 Blöcke zur Auswahl" : isRun ? "10 Minuten pro Block" : "Neuer Block alle 10 Minuten", -46);
@@ -32,6 +41,10 @@ public class DifficultyScreen extends Screen {
         add("☠☠☠☠  ULTRA HARD", ChatFormatting.DARK_RED, "ultra",
                 isVoid ? "20 Blöcke zur Auswahl" : isRun ? "3 Minuten, Herzverlust" : "3 Minuten, Blöcke sammeln sich an", 26);
 
+        back();
+    }
+
+    private void back() {
         addRenderableWidget(Button.builder(Component.literal("← Zurück"),
                         b -> minecraft.gui.setScreen(new GameScreen()))
                 .bounds(width / 2 - 50, height / 2 + 58, 100, 20).build());
