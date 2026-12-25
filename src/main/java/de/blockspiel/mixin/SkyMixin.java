@@ -22,6 +22,15 @@ public class SkyMixin {
         if (!Blockspiel.voidActive) return;
         // Nur ersetzen, wenn der Typ passt, sonst stürzt das Spiel ab.
         Object old = cir.getReturnValue();
+        if (Blockspiel.fog && attribute == EnvironmentAttributes.FOG_COLOR) {
+            var here = net.minecraft.client.Minecraft.getInstance().level;
+            if (here != null && here.dimension() != net.minecraft.world.level.Level.NETHER) {
+                if (old instanceof Vector3fc) cir.setReturnValue(new Vector3f(0.07F, 0.07F, 0.07F));
+                else if (old instanceof Vector4fc) cir.setReturnValue(new Vector4f(0.07F, 0.07F, 0.07F, 1.0F));
+                else if (old instanceof Integer) cir.setReturnValue(Integer.valueOf(0xFF121212));
+                return;
+            }
+        }
         var world = net.minecraft.client.Minecraft.getInstance().level;
         // Im Nether hilft grauer Nebel: schwarze Umrisse sind davor zu erkennen.
         if (world != null && world.dimension() == net.minecraft.world.level.Level.NETHER) {
@@ -50,6 +59,19 @@ public class SkyMixin {
             if (old instanceof Vector4fc) cir.setReturnValue(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F));
             else if (old instanceof Integer) cir.setReturnValue(Integer.valueOf(0));
         } else if (old instanceof Float) {
+            if (attribute == EnvironmentAttributes.SKY_FOG_END_DISTANCE && Blockspiel.revealRadius > 0) {
+                cir.setReturnValue(Float.valueOf(Blockspiel.revealRadius / 100.0F));
+                return;
+            }
+            // Ganz leichter Nebel, wenn er eingeschaltet ist.
+            if (Blockspiel.fog && attribute == EnvironmentAttributes.FOG_START_DISTANCE) {
+                cir.setReturnValue(Float.valueOf(6.0F));
+                return;
+            }
+            if (Blockspiel.fog && attribute == EnvironmentAttributes.FOG_END_DISTANCE) {
+                cir.setReturnValue(Float.valueOf(56.0F));
+                return;
+            }
             if (attribute == EnvironmentAttributes.STAR_BRIGHTNESS) {
                 cir.setReturnValue(Float.valueOf(0.0F));
             } else if (attribute == EnvironmentAttributes.SKY_LIGHT_FACTOR) {

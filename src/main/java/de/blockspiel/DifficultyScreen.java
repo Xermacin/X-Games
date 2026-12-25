@@ -40,7 +40,8 @@ public class DifficultyScreen extends Screen {
     private void add(String label, ChatFormatting color, String command, String tip, int offset) {
         Button button = addRenderableWidget(Button.builder(Component.literal(label).withStyle(color, ChatFormatting.BOLD), b -> {
             minecraft.player.connection.sendCommand("blockspiel " + prefix + command);
-            onClose();
+            if (prefix.equals("void ")) minecraft.gui.setScreen(new FogScreen());
+            else onClose();
         }).bounds(width / 2 - 120, height / 2 + offset, 240, 20).build());
         if (GameScreen.spoilers) button.setTooltip(Tooltip.create(Component.literal(tip)));
     }

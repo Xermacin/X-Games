@@ -25,7 +25,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightBlock;
 
-// Blockvoid: schwarze Zipfel an den Mobs, Fernglas, Licht und Abbrennen der Fackeln.
+// Blockvoid: schwarze Zipfel an den Mobs, Horn, Licht und Abbrennen der Fackeln.
 final class VoidFx {
     private record Light(ServerLevel level, BlockPos pos) {}
 
@@ -40,23 +40,28 @@ final class VoidFx {
     private final Map<Torch, Integer> placed = new HashMap<>();        // Restzeit platzierter Fackeln
     private int scan;
 
-    private final Map<ServerPlayer, Integer> scoping = new HashMap<>();
+    private final Map<ServerPlayer, Integer> revealing = new HashMap<>();   // Restzeit des Horns
+    private final Set<ServerPlayer> blowing = new HashSet<>();
+    private boolean barShown = true;   // räumt auch eine alte Leiste weg
 
-    void tick(MinecraftServer server, boolean running, int cooldownSeconds) {
+    void tick(MinecraftServer server, boolean running, int cooldownSeconds, int radius) {
         if (!Blockspiel.voidActive) {
             clear();
+            if (barShown) command(server, "bossbar remove blockspiel:torch");
+            barShown = false;
             return;
         }
         Set<Mob> near = new HashSet<>();
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerLevel level = (ServerLevel) player.level();
             handLight(level, player);
-            spyglass(player, cooldownSeconds);
+            horn(player, cooldownSeconds, radius);
+            if (server.getTickCount() % 10 == 0) torchBar(server, player);
             if (running) {
                 burnHeld(server, player);
                 if (scan % 20 == 0) findTorches(level, player.blockPosition());
             }
-            near.addAll(level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(32)));
+            near.addAll(level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(48)));
         }
         if (running && ++scan % 20 == 0) burnPlaced();
         ghosts.entrySet().removeIf(e -> {
@@ -77,21 +82,47 @@ final class VoidFx {
         }
     }
 
-    // 5 Sekunden durchschauen, danach Abklingzeit.
-    private void spyglass(ServerPlayer player, int cooldownSeconds) {
-        int used = scoping.getOrDefault(player, 0);
-        if (player.isScoping()) {
-            scoping.put(player, used + 1);
-            if (used + 1 < 5 * 20) return;
-        } else if (used == 0) {
+    // Horn blasen: 5 Sekunden Mobs im Umkreis sehen, danach Abklingzeit.
+    private void horn(ServerPlayer player, int cooldownSeconds, int radius) {
+        boolean blows = player.isUsingItem() && player.getUseItem().is(Items.GOAT_HORN);
+        if (blows && blowing.add(player) && !revealing.containsKey(player)) {
+            revealing.put(player, 5 * 20);
+            Blockspiel.revealRadius = radius;
+            player.getCooldowns().addCooldown(player.getUseItem(), (5 + cooldownSeconds) * 20);
+        }
+        if (!blows) blowing.remove(player);
+        Integer left = revealing.get(player);
+        if (left == null) return;
+        if (left > 1) {
+            revealing.put(player, left - 1);
+        } else {
+            revealing.remove(player);
+            Blockspiel.revealRadius = 0;
+        }
+    }
+
+    // Leiste oben: so lange brennt die Fackel in der Hand noch.
+    private void torchBar(MinecraftServer server, ServerPlayer player) {
+        boolean holds = isTorch(player.getMainHandItem()) || isTorch(player.getOffhandItem());
+        if (!holds) {
+            command(server, "bossbar set blockspiel:torch visible false");
             return;
         }
-        scoping.remove(player);
-        ItemStack glass = player.getMainHandItem().is(Items.SPYGLASS)
-                ? player.getMainHandItem() : player.getOffhandItem();
-        if (!glass.is(Items.SPYGLASS)) glass = new ItemStack(Items.SPYGLASS);
-        player.stopUsingItem();
-        player.getCooldowns().addCooldown(glass, cooldownSeconds * 20);
+        int seconds = (held.getOrDefault(player, BURN) + 19) / 20;
+        command(server, "bossbar add blockspiel:torch \"Fackel\"");
+        command(server, "bossbar set blockspiel:torch max " + BURN / 20);
+        command(server, "bossbar set blockspiel:torch value " + seconds);
+        command(server, String.format(Locale.ROOT, "bossbar set blockspiel:torch name \"Fackel: %d:%02d\"",
+                seconds / 60, seconds % 60));
+        command(server, "bossbar set blockspiel:torch color white");
+        command(server, "bossbar set blockspiel:torch players @a");
+        command(server, "bossbar set blockspiel:torch visible true");
+        barShown = true;
+    }
+
+    private static void command(MinecraftServer server, String command) {
+        server.getCommands().performPrefixedCommand(
+                server.createCommandSourceStack().withSuppressedOutput(), command);
     }
 
     private static boolean isTorch(String name) {
@@ -210,7 +241,9 @@ final class VoidFx {
         lights.clear();
         ghosts.values().forEach(parts -> parts.forEach(Entity::discard));
         ghosts.clear();
-        scoping.clear();
+        revealing.clear();
+        blowing.clear();
+        Blockspiel.revealRadius = 0;
         held.clear();
         placed.clear();
     }

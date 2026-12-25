@@ -101,7 +101,6 @@ final class VoidPack {
             }
         }
         writeTerrainVertex(client, folder);
-        writeEntityVertex(client, folder);
         MobSkins.write(client, root);
     }
 
@@ -129,30 +128,21 @@ final class VoidPack {
         }
     }
 
-    // Fernglas erkennen: beim Durchschauen ist das Bild stark vergrößert.
-    private static void writeEntityVertex(Minecraft client, Path folder) throws IOException {
-        Identifier id = Identifier.parse("minecraft:shaders/core/entity.vsh");
-        try (InputStream in = client.getResourceManager().getResourceStack(id).get(0).open()) {
-            String code = new String(in.readAllBytes(), StandardCharsets.UTF_8)
-                    .replace("void main() {", "layout(location = 8) out float zoomed;\n\nvoid main() {\n"
-                            + "    zoomed = ProjMat[1][1] > 6.0 ? 1.0 : 0.0;");
-            Files.writeString(folder.resolve("entity.vsh"), code);
-        }
-    }
-
-    // Mobs sind schwarz mit weißen Augen; durchs Fernglas sieht man sie in Schwarz-Weiß.
+    // Mobs sind schwarz mit weißen Augen; nach dem Horn sieht man die nahen in Schwarz-Weiß.
+    // Das Signal kommt über FogSkyEnd (kleiner als 1 = Reichweite / 100), siehe SkyMixin.
     private static String mobShader(String code) {
-        return code.replace("void main()", "layout(location = 8) in float zoomed;\n\nvoid colored_main()") + """
+        return code.replace("void main()", "void colored_main()") + """
 
                 void main() {
                     colored_main();
                 #ifndef OIT_ALPHA_ONLY
                     vec4 texel = texture(Sampler0, texCoord0);
                     float mark = texel.a * 255.0;
+                    bool shown = FogSkyEnd < 1.0 && sphericalVertexDistance <= FogSkyEnd * 100.0;
                     vec3 weights = vec3(0.299, 0.587, 0.114);
                     if (abs(mark - 252.0) < 0.5) fragColor = vec4(1.0);
                     else if (abs(mark - 253.0) < 0.5)
-                        fragColor.rgb = zoomed > 0.5 ? vec3(dot(texel.rgb, weights)) : vec3(0.0);
+                        fragColor.rgb = shown ? vec3(dot(texel.rgb, weights)) : vec3(0.0);
                     else fragColor.rgb = vec3(dot(fragColor.rgb, weights));
                 #endif
                 }

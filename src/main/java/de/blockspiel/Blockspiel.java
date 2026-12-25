@@ -54,6 +54,7 @@ public class Blockspiel implements ModInitializer {
 
     private final Random random = new Random();
     private final VoidFx voidFx = new VoidFx();
+    private final Hunter hunter = new Hunter();
     private final Set<Block> banned = new LinkedHashSet<>();
     private boolean running;
     private boolean paused;
@@ -123,6 +124,8 @@ public class Blockspiel implements ModInitializer {
 
     public static volatile boolean voidActive;
     static volatile int voidVersion;
+    static volatile int revealRadius;   // Horn: so weit sind die Mobs sichtbar, 0 = aus
+    static volatile boolean fog;        // ganz leichter Nebel
     // Farbzonen der aktuellen Dimension: x, y, z, Radius.
     static volatile List<int[]> colorZones = List.of();
     private final List<int[]> zones = new ArrayList<>();   // x, y, z, Radius, Dimension
@@ -176,7 +179,11 @@ public class Blockspiel implements ModInitializer {
                 && entity instanceof net.minecraft.world.entity.player.Player
                 && entity.level().dimension() == net.minecraft.world.level.Level.NETHER
                 && source.getEntity() instanceof net.minecraft.world.entity.Mob));
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> voidFx.clear());
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            voidFx.clear();
+            hunter.clear();
+        });
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> hunter.allowDamage(entity, source));
     }
 
     // Schwierigkeit zählt nur beim ersten Start.
@@ -431,7 +438,7 @@ public class Blockspiel implements ModInitializer {
             for (Block block : found) revealed.add(BuiltInRegistries.BLOCK.getKey(block).getPath());
             voidActive = true;
             publishZones(server);
-            run(server, "give @a minecraft:spyglass");
+            run(server, "give @a minecraft:goat_horn");
             run(server, "give @a minecraft:torch 2");
         }
         return 1;
@@ -494,14 +501,6 @@ public class Blockspiel implements ModInitializer {
         say(server, "Joker benutzt: Block übersprungen.");
         nextVoidBlock(server);
         return 1;
-    }
-
-    private void shadowHunter(MinecraftServer server) {
-        String[] mobs = {"zombie", "skeleton", "spider", "creeper", "cow", "pig", "sheep"};
-        for (ServerPlayer player : server.getPlayerList().getPlayers())
-            run(server, "execute at " + player.getStringUUID() + " run summon "
-                    + mobs[random.nextInt(mobs.length)] + " ~6 ~1 ~");
-        say(server, "Ein Schattenjäger ist da...");
     }
 
     private void publishZones(MinecraftServer server) {
@@ -578,7 +577,7 @@ public class Blockspiel implements ModInitializer {
             banned.add(voidBlock);
             save(server);
             streak = 0;
-            shadowHunter(server);
+            hunter.appear(server, 30 + choices * 3);   // 45 / 60 / 75 / 90 s
             nextVoidBlock(server);
             return;
         }
@@ -853,7 +852,9 @@ public class Blockspiel implements ModInitializer {
     // Ein Fehler im Spiel soll Minecraft nicht abstürzen lassen.
     private void safeTick(MinecraftServer server) {
         try {
-            voidFx.tick(server, running, 10 + choices);   // 15 / 20 / 25 / 30 s
+            // Abklingzeit 15 / 20 / 25 / 30 s, Reichweite 40 / 32 / 24 / 16 Blöcke.
+            voidFx.tick(server, running, 10 + choices, 48 - choices * 8 / 5);
+            hunter.tick(server, running);
             tick(server);
         } catch (Exception e) {
             e.printStackTrace();

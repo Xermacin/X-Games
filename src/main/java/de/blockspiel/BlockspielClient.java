@@ -12,6 +12,7 @@ public class BlockspielClient implements ClientModInitializer {
     private int seenDice;
     private int waiting;
     private boolean wasVoid;
+    private int seenGifts;
 
     @Override
     public void onInitializeClient() {
@@ -36,6 +37,10 @@ public class BlockspielClient implements ClientModInitializer {
             }
             if (!isVoid || wasVoid) VoidPack.tick(client);
             DarkScreen.tickMusic();
+            if (client.player != null && seenGifts != Hunter.gifts && client.gui.screen() == null) {
+                seenGifts = Hunter.gifts;
+                client.gui.setScreen(new GiftScreen());
+            }
             // X - GAMES Ladebildschirm mit schwarzem Hintergrund.
             if (!client.options.darkMojangStudiosBackground().get()) {
                 client.options.darkMojangStudiosBackground().set(true);
