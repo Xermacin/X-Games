@@ -16,6 +16,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
@@ -159,7 +160,9 @@ final class Hunter {
         sword.set(DataComponents.ITEM_MODEL, Identifier.parse("blockspiel:shadow_sword"));
         sword.set(DataComponents.CUSTOM_NAME, Component.literal("Schattenschwert"));
         sword.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
-        if (!player.getInventory().add(sword)) player.drop(sword, false);
+        if (!player.getInventory().add(sword))   // Inventar voll: vor die Füße
+            player.level().addFreshEntity(new ItemEntity(player.level(),
+                    player.getX(), player.getY(), player.getZ(), sword));
     }
 
     void clear() {
