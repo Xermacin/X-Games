@@ -153,6 +153,7 @@ public class Blockspiel implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        DigiContent.register();
         CommandRegistrationCallback.EVENT.register((dispatcher, access, env) ->
                 dispatcher.register(Commands.literal("blockspiel")
                         .executes(ctx -> {

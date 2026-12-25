@@ -89,7 +89,7 @@ final class Digital {
         ServerLevel end = server.getLevel(Level.END);
         for (int x = -2; x <= 2; x++)
             for (int z = -2; z <= 2; z++) {
-                end.setBlock(new BlockPos(CX + x, BASE + 14, CZ + z), Blocks.GREEN_CONCRETE.defaultBlockState(), 2);
+                end.setBlock(new BlockPos(CX + x, BASE + 14, CZ + z), DigiContent.WORLD[theme()][1].defaultBlockState(), 2);
                 for (int y = 15; y <= 18; y++)
                     end.setBlock(new BlockPos(CX + x, BASE + y, CZ + z), Blocks.AIR.defaultBlockState(), 2);
             }
@@ -115,9 +115,14 @@ final class Digital {
         say(server, "Dimension " + number + ": " + name() + " wird geladen ...");
     }
 
+    // Die fünf Arten wechseln sich der Reihe nach ab.
+    private int theme() {
+        return (number - 1) % 5;
+    }
+
     // Geländehöhe einer Spalte, -1 = Loch. Jede Dimension hat eine von fünf Formen.
     private int height(int x, int z) {
-        int shape = (int) Math.floorMod(seed, 5L);
+        int shape = theme();
         double a = (seed >>> 8 & 1023) / 100.0, b = (seed >>> 20 & 1023) / 100.0;
         double wave = Math.sin(x / 7.0 + a) + Math.cos(z / 9.0 + b) + Math.sin((x + z) / 13.0);
         int cell = Math.floorMod((int) ((x / 4) * 7349 + (z / 4) * 9151 + seed), 17);
@@ -138,17 +143,24 @@ final class Digital {
             boolean field = Math.abs(x) < radius() && Math.abs(z) < radius();
             int top = field ? height(x, z) : -1;
             Random random = new Random(seed ^ (x * 341873128712L + z * 132897987541L));
+            // Ab und zu ragt eine Säule aus einem Baustein heraus.
+            int pillar = top >= 0 && random.nextInt(60) == 0 ? 1 + random.nextInt(4) : 0;
+            Block pillarBlock = DigiContent.WORLD[theme()][10 + random.nextInt(12)];
             for (int y = -4; y <= 24; y++) {
                 if (y == 14 && Math.abs(x) <= 2 && Math.abs(z) <= 2) break;   // Plattform bleibt
                 BlockPos pos = new BlockPos(CX + x, BASE + y, CZ + z);
                 BlockState state = Blocks.AIR.defaultBlockState();
                 if (y <= top && y >= -2) {
                     int roll = random.nextInt(100);
-                    Block block = y == top ? Blocks.GREEN_CONCRETE : roll < 3 ? Blocks.LIME_CONCRETE
-                            : roll < 5 ? Blocks.CYAN_CONCRETE : roll < 6 ? Blocks.BLUE_CONCRETE : Blocks.BLACK_CONCRETE;
+                    Block[] set = DigiContent.WORLD[theme()];
+                    // Oben Flecken aus Bausteinen, darunter acht verschiedene Erze.
+                    int patch = Math.floorMod((int) ((Math.floorDiv(x, 5) * 7349L + Math.floorDiv(z, 5) * 9151L + seed) % 100003), 28);
+                    Block block = y == top ? (patch < 12 ? set[10 + patch] : set[1])
+                            : roll < 10 ? set[2 + random.nextInt(8)] : set[0];
                     state = block.defaultBlockState();
                 }
-                if (pos.equals(source)) state = Blocks.WHITE_CONCRETE.defaultBlockState();
+                if (y > top && y <= top + pillar) state = pillarBlock.defaultBlockState();
+                if (pos.equals(source)) state = DigiContent.source.defaultBlockState();
                 if (end.getBlockState(pos) != state) end.setBlock(pos, state, 2);
             }
         }
@@ -184,7 +196,7 @@ final class Digital {
                     ? "Signal: SEHR STARK" : "Signal: schwach"));
     }
 
-    // Vom Abbau-Ereignis: Quellblock oder Erz.
+    // Vom Abbau-Ereignis: der Quellblock öffnet die nächste Dimension. Erze droppen von selbst.
     void broke(MinecraftServer server, Player player, BlockPos pos, BlockState state) {
         if (!active || !inside || column >= 0 || player.level().dimension() != Level.END) return;
         if (pos.equals(source)) {
@@ -195,13 +207,6 @@ final class Digital {
             build(server);
             return;
         }
-        int ore = state.is(Blocks.LIME_CONCRETE) ? 0 : state.is(Blocks.CYAN_CONCRETE) ? 1
-                : state.is(Blocks.BLUE_CONCRETE) ? 2 : -1;
-        if (ore < 0) return;
-        String item = new String[] {"glowstone_dust", "prismarine_crystals", "amethyst_shard"}[ore];
-        run(server, "give " + player.getStringUUID() + " minecraft:" + item
-                + "[custom_name=\"" + word(ore + 1) + "-" + new String[] {"Staub", "Kristall", "Splitter"}[ore]
-                + "\",enchantment_glint_override=true]");
     }
 
     private void spawnMob(MinecraftServer server, ServerPlayer player) {
@@ -245,7 +250,7 @@ final class Digital {
     }
 
     private String name() {
-        return word(0) + "-" + Math.floorMod(seed, 9973L);
+        return DigiContent.THEMES[theme()] + "-" + Math.floorMod(seed, 9973L);
     }
 
     void reset() {
