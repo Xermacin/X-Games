@@ -97,6 +97,9 @@ final class VoidPack {
                     if (name.equals("terrain")) code = zoneInput(code);
                     code = gray(code, name.equals("terrain"));
                     if (name.equals("terrain")) code = scan(code);
+                    // Türkise Partikel (die gesuchten Blöcke) behalten ihre Farbe.
+                    if (name.equals("particle")) code = code.replace("fragColor.rgb = vec3(dot(",
+                            "if (!(fragColor.b > 0.55 && fragColor.r < 0.6)) fragColor.rgb = vec3(dot(");
                 }
                 Files.writeString(folder.resolve(name + ".fsh"), code);
             }

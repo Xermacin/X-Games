@@ -1,5 +1,8 @@
 package de.blockspiel;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
@@ -9,35 +12,34 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.storage.LevelResource;
 
-// Lichtfragmente in Blockvoid: drei sammeln, dann schleichen = Astral-Scan.
+// Lichtfragmente in Blockvoid: sammeln, drei davon im Inventar zünden = Astral-Scan.
 final class Shards {
     private final List<BlockPos> shards = new ArrayList<>();
     private final Random random = new Random();
     private ServerLevel level;
-    private int collected;
-    private int pause;
+    private int wait = 30 * 20;      // bis zum nächsten Fragment
 
     void tick(MinecraftServer server) {
         if (server.getPlayerList().getPlayers().isEmpty()) return;
         ServerPlayer player = server.getPlayerList().getPlayers().get(0);
         if (player.isSpectator() || !player.isAlive()) return;
         if (player.level() != level) {
+            if (level == null) load(server);
             level = (ServerLevel) player.level();
             shards.clear();
         }
-        if (pause > 0) {          // während und kurz nach der Welle gibt es keine neuen
-            pause--;
-            return;
+        // Klick auf den Splitter-Slot im Inventar.
+        if (Blockspiel.igniteRequest) {
+            Blockspiel.igniteRequest = false;
+            if (Blockspiel.shardCount >= 3) ignite(server, player);
         }
-        if (collected >= 3) {
-            if (player.isShiftKeyDown()) ignite(server, player);
-            return;
-        }
+        if (wait > 0) wait--;
         if (server.getTickCount() % 20 == 0) {
             BlockPos here = player.blockPosition();
-            shards.removeIf(p -> p.distSqr(here) > 40 * 40);
-            if (shards.size() < 3 - collected) place(here);
+            shards.removeIf(p -> p.distSqr(here) > 45 * 45);
+            if (wait == 0 && shards.isEmpty()) place(here);   // immer nur eins
         }
         for (BlockPos p : new ArrayList<>(shards)) {
             double x = p.getX() + 0.5, y = p.getY() + 0.7, z = p.getZ() + 0.5;
@@ -48,18 +50,20 @@ final class Shards {
             double dx = player.getX() - x, dy = player.getY() + 0.7 - y, dz = player.getZ() - z;
             if (dx * dx + dy * dy + dz * dz > 2.2) continue;
             shards.remove(p);
-            collected++;
+            Blockspiel.shardCount++;
+            wait = 90 * 20;       // eineinhalb Minuten Pause
+            save(server);
             sound(server, player, "minecraft:block.amethyst_block.chime", 1.2F);
-            say(server, collected < 3 ? "Lichtfragment " + collected + "/3"
-                    : "3/3 Lichtfragmente! Schleiche, um die Welle zu zünden.");
+            say(server, "Lichtfragment gesammelt: " + Blockspiel.shardCount
+                    + (Blockspiel.shardCount >= 3 ? " (Welle im Inventar zünden)" : ""));
         }
     }
 
-    // Sucht einen freien Platz mit festem Boden, 8 bis 18 Blöcke entfernt.
+    // Sucht einen freien Platz mit festem Boden, 14 bis 26 Blöcke entfernt.
     private void place(BlockPos center) {
         for (int i = 0; i < 60; i++) {
             double angle = random.nextDouble() * Math.PI * 2;
-            double distance = 8 + random.nextDouble() * 10;
+            double distance = 14 + random.nextDouble() * 12;
             int x = center.getX() + (int) (Math.cos(angle) * distance);
             int z = center.getZ() + (int) (Math.sin(angle) * distance);
             for (int dy = 6; dy >= -8; dy--) {
@@ -74,9 +78,8 @@ final class Shards {
     }
 
     private void ignite(MinecraftServer server, ServerPlayer player) {
-        collected = 0;
-        pause = 20 * 20;
-        shards.clear();
+        Blockspiel.shardCount -= 3;
+        save(server);
         Blockspiel.scanStart = System.currentTimeMillis();
         sound(server, player, "minecraft:block.beacon.activate", 0.8F);
         sound(server, player, "minecraft:entity.warden.sonic_boom", 1.5F);
@@ -84,8 +87,32 @@ final class Shards {
 
     void clear() {
         shards.clear();
-        collected = pause = 0;
+        level = null;
+        wait = 30 * 20;
+        Blockspiel.shardCount = 0;
+        Blockspiel.igniteRequest = false;
         Blockspiel.scanStart = 0;
+    }
+
+    private static Path file(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("blockspiel-shards.txt");
+    }
+
+    private void save(MinecraftServer server) {
+        try {
+            Files.writeString(file(server), String.valueOf(Blockspiel.shardCount));
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void load(MinecraftServer server) {
+        try {
+            if (Files.exists(file(server)))
+                Blockspiel.shardCount = Integer.parseInt(Files.readString(file(server)).trim());
+        } catch (IOException | NumberFormatException e) {
+            e.printStackTrace();
+        }
     }
 
     private static void sound(MinecraftServer server, ServerPlayer player, String id, float pitch) {

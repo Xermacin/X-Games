@@ -20,9 +20,18 @@ public class DifficultyScreen extends Screen {
         boolean isVoid = prefix.equals("void ");
         boolean isRun = prefix.equals("run ");
         boolean isHunt = prefix.equals("hunt ");
-        String name = isHunt ? "☣ BLOCKHUNT" : isVoid ? "☠ BLOCKVOID" : isRun ? "⚒ BLOCKRUN" : "⚔ BLOCKGAME";
+        boolean isDigi = prefix.equals("digi ");
+        String name = isDigi ? "⌨ BLOCKDIGITAL" : isHunt ? "☣ BLOCKHUNT" : isVoid ? "☠ BLOCKVOID" : isRun ? "⚒ BLOCKRUN" : "⚔ BLOCKGAME";
         text(Component.literal(name).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), -78);
         text(Component.literal("Wie schwer soll es sein?").withStyle(ChatFormatting.GRAY), -64);
+
+        if (isDigi) {
+            add("★☆☆  Einfach", ChatFormatting.GREEN, "einfach", "Kleines Feld, deutliches Signal", -46);
+            add("★★☆  Mittel", ChatFormatting.YELLOW, "mittel", "Größer, Quellblock vergraben", -22);
+            add("★★★  Schwer", ChatFormatting.RED, "schwer", "Riesig, tief vergraben, kein Signal", 2);
+            back();
+            return;
+        }
 
         if (isHunt) {
             add("★☆☆  Einfach", ChatFormatting.GREEN, "einfach", "Er ist sehr langsam", -46);

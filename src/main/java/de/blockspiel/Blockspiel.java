@@ -55,6 +55,7 @@ public class Blockspiel implements ModInitializer {
     private final Random random = new Random();
     private final VoidFx voidFx = new VoidFx();
     private final Stalker stalker = new Stalker();
+    private final Digital digital = new Digital();
     private final Set<Block> banned = new LinkedHashSet<>();
     private boolean running;
     private boolean paused;
@@ -124,6 +125,8 @@ public class Blockspiel implements ModInitializer {
 
     public static volatile boolean voidActive;
     static volatile int voidVersion;
+    static volatile int shardCount;            // Inhalt des Splitter-Slots
+    static volatile boolean igniteRequest;
     public static volatile long scanStart;    // Zeitpunkt der Lichtwelle, 0 = keine
     private final Shards shards = new Shards();
     public static volatile int revealRadius;   // Horn: so weit sind die Mobs sichtbar, 0 = aus
@@ -170,6 +173,10 @@ public class Blockspiel implements ModInitializer {
                                 .then(Commands.literal("einfach").executes(ctx -> chooseHunt(ctx.getSource().getServer(), 0)))
                                 .then(Commands.literal("mittel").executes(ctx -> chooseHunt(ctx.getSource().getServer(), 1)))
                                 .then(Commands.literal("schwer").executes(ctx -> chooseHunt(ctx.getSource().getServer(), 2))))
+                        .then(Commands.literal("digi")
+                                .then(Commands.literal("einfach").executes(ctx -> chooseDigi(ctx.getSource().getServer(), 0)))
+                                .then(Commands.literal("mittel").executes(ctx -> chooseDigi(ctx.getSource().getServer(), 1)))
+                                .then(Commands.literal("schwer").executes(ctx -> chooseDigi(ctx.getSource().getServer(), 2))))
                         .then(Commands.literal("joker").executes(ctx -> useJoker(ctx.getSource().getServer())))
                         .then(Commands.literal("kurz").executes(ctx -> shorten()))
                         .then(Commands.literal("aufgabe").executes(ctx -> answer(ctx.getSource().getServer(), true)))
@@ -182,6 +189,11 @@ public class Blockspiel implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(stalker::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(stalker::save);
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> stalker.allowDamage(entity, source));
+        ServerLifecycleEvents.SERVER_STARTED.register(digital::load);
+        ServerLifecycleEvents.SERVER_STOPPING.register(digital::save);
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register((world, player, pos, state, entity) -> {
+            if (world instanceof ServerLevel serverLevel) digital.broke(serverLevel.getServer(), player, pos, state);
+        });
         ServerTickEvents.END_SERVER_TICK.register(this::safeTick);
         // Im Nether kann einem kein Mob etwas tun.
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !(voidActive
@@ -421,8 +433,13 @@ public class Blockspiel implements ModInitializer {
             if (items.contains(container.getItem(i).getItem())) container.setItem(i, ItemStack.EMPTY);
     }
 
+    private int chooseDigi(MinecraftServer server, int level) {
+        if (!running && !paused && !stalker.active() && !digital.active()) digital.start(server, level);
+        return 1;
+    }
+
     private int chooseHunt(MinecraftServer server, int level) {
-        if (!running && !paused && !stalker.active()) stalker.start(server, level);
+        if (!running && !paused && !stalker.active() && !digital.active()) stalker.start(server, level);
         return 1;
     }
 
@@ -496,14 +513,14 @@ public class Blockspiel implements ModInitializer {
         ticksLeft = (rarity == 0 ? 2 : rarity == 1 ? 3 : 4) * 60 * 20;
     }
 
-    // Leuchtende weiße Umrandung: alle 12 Kanten (auch im Dunkeln sichtbar).
+    // Leuchtende türkise Umrandung: alle 12 Kanten (auch im Dunkeln sichtbar).
     private void outline(ServerLevel level, BlockPos p) {
         for (double t = 0; t <= 1; t += 0.5)
             for (int a = 0; a <= 1; a++)
                 for (int b = 0; b <= 1; b++) {
-                    level.sendParticles(ParticleTypes.END_ROD, p.getX() + t, p.getY() + a, p.getZ() + b, 1, 0, 0, 0, 0);
-                    level.sendParticles(ParticleTypes.END_ROD, p.getX() + a, p.getY() + t, p.getZ() + b, 1, 0, 0, 0, 0);
-                    level.sendParticles(ParticleTypes.END_ROD, p.getX() + a, p.getY() + b, p.getZ() + t, 1, 0, 0, 0, 0);
+                    level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, p.getX() + t, p.getY() + a, p.getZ() + b, 1, 0, 0, 0, 0);
+                    level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, p.getX() + a, p.getY() + t, p.getZ() + b, 1, 0, 0, 0, 0);
+                    level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, p.getX() + a, p.getY() + b, p.getZ() + t, 1, 0, 0, 0, 0);
                 }
     }
 
@@ -714,6 +731,10 @@ public class Blockspiel implements ModInitializer {
 
     // K: starten -> pausieren -> weiter
     private void start(MinecraftServer server) {
+        if (digital.active()) {
+            digital.toggle(server);
+            return;
+        }
         if (stalker.active()) {
             stalker.togglePause(server);
             return;
@@ -872,6 +893,7 @@ public class Blockspiel implements ModInitializer {
             voidFx.tick(server, running, 10 + choices, 48 - choices * 8 / 5);
             tick(server);
             stalker.tick(server);
+            digital.tick(server);
         } catch (Exception e) {
             e.printStackTrace();
             running = false;

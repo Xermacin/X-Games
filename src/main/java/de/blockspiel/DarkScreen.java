@@ -103,7 +103,7 @@ public class DarkScreen extends Screen {
                     int column = n < 8 ? -8 + n : 15 - n;   // außen zuerst
                     double leave = 60 + random.nextDouble() * 85 + (13 - row);
                     double turn = random.nextDouble() * 2 - 1;
-                    int kind = random.nextInt(8);
+                    int kind = KINDS[random.nextInt(KINDS.length)];
                     double p = Math.max(0, Math.min(1, (time - leave) / 45));
                     if (p >= 1) continue;
                     double z = 3.5 + row - drift;
@@ -119,8 +119,27 @@ public class DarkScreen extends Screen {
                         z += (targetZ - z) * pull;
                         size = 1 - 0.85 * p;
                     }
-                    int color = kind == 0 ? 0x6A6A72 : kind == 1 ? 0x5A3A22 : kind == 2 ? 0x2E6A2A : 0x3C7A30;
-                    cube(graphics, cx, horizon, x, y, z, size, color);
+                    if (p <= 0) {
+                        cube(graphics, cx, horizon, x, y, z, size, kind);
+                        continue;
+                    }
+                    // Losgerissene Blöcke taumeln und ziehen eine violette Spur hinter sich her.
+                    double f = height * 0.9;
+                    float px = (float) (cx + (x + size / 2) * f / z);
+                    float py = (float) (horizon + (y + size / 2) * f / z);
+                    double pixels = size * f / z;
+                    for (int t = 1; t <= 5; t++) {
+                        int tx = (int) (px + (px - cx) * t * 0.06);
+                        int ty = (int) (py + (py - holeY) * t * 0.06);
+                        int r = (int) Math.max(1, pixels * (0.3 - t * 0.045));
+                        graphics.fill(tx - r, ty - r, tx + r, ty + r, (110 - t * 18) << 24 | 0xA050FF);
+                    }
+                    graphics.pose().pushMatrix();
+                    graphics.pose().translate(px, py);
+                    graphics.pose().rotate((float) (p * p * turn * 9));
+                    graphics.pose().translate(-px, -py);
+                    cube(graphics, cx, horizon, x, y, z, size, kind);
+                    graphics.pose().popMatrix();
                 }
 
             // Das Loch explodiert.
@@ -158,38 +177,81 @@ public class DarkScreen extends Screen {
         graphics.fill(0, height - bar, width, height, 0xFF000000);
     }
 
-    // Ein Würfel in Perspektive: Vorderseite, Oberseite und die sichtbare Seite.
+    // Blockarten: 0 Gras, 1 Stein, 2 Erde, 3 Stamm, 4 Diamant, 5 Gold, 6 Redstone, 7 TNT, 8 Bretter.
+    private static final int[] KINDS = {0, 0, 0, 0, 0, 1, 1, 2, 3, 3, 4, 5, 6, 7, 8};
+
+    // Ein Pixel der 8 x 8 Textur. face: 0 = vorne/Seite, 1 = oben.
+    private static int texel(int kind, int face, int u, int v) {
+        int hash = (u * 73 + v * 151 + kind * 37 + face * 11 + u * v * 29) % 7;
+        int speck = (hash - 3) * 5;
+        boolean ore = ((u * 5 + v * 3 + u * v) % 11) < 3 && u > 0 && v > 0 && u < 7 && v < 7;
+        int color;
+        switch (kind) {
+            case 0 -> color = face == 1 || v < 2 + (u * 3 % 2) ? 0x5A9C38 : 0x86603E;
+            case 1 -> color = 0x7D7D82;
+            case 2 -> color = 0x86603E;
+            case 3 -> {
+                int ring = Math.max(Math.abs(u * 2 - 7), Math.abs(v * 2 - 7));
+                color = face == 1 ? (ring >= 7 ? 0x55391F : ring % 4 == 1 ? 0x8A6A3A : 0xB89458)
+                        : (u % 3 == 0 ? 0x3E2A16 : 0x6B4A26);
+            }
+            case 4 -> color = ore ? 0x55F0E8 : 0x7D7D82;
+            case 5 -> color = ore ? 0xFFD83C : 0x7D7D82;
+            case 6 -> color = ore ? 0xFF2A20 : 0x7D7D82;
+            case 7 -> color = face == 1 ? ((u - 1) % 3 == 0 || (v - 1) % 3 == 0 ? 0xC8B090 : 0x70463A)
+                    : v >= 3 && v <= 5 ? (u % 3 == 0 && v == 4 ? 0x202020 : 0xE8E8E8)
+                    : u % 2 == 0 ? 0xD8341C : 0xA82010;
+            default -> color = v % 4 == 3 || (u == (v < 4 ? 2 : 6)) ? 0x6E5530 : 0xB08C54;
+        }
+        int r = Math.max(0, Math.min(255, (color >> 16 & 255) + speck));
+        int g = Math.max(0, Math.min(255, (color >> 8 & 255) + speck));
+        int b = Math.max(0, Math.min(255, (color & 255) + speck));
+        return r << 16 | g << 8 | b;
+    }
+
+    // Ein texturierter Würfel in Perspektive: Vorderseite, Oberseite und die sichtbare Seite.
     private void cube(GuiGraphicsExtractor graphics, int cx, int horizon,
-                      double x, double y, double z, double size, int color) {
+                      double x, double y, double z, double size, int kind) {
         double f = height * 0.9;
         double back = z + size;
         int left = (int) (cx + x * f / z), right = (int) Math.ceil(cx + (x + size) * f / z);
         int top = (int) (horizon + y * f / z), bottom = (int) Math.ceil(horizon + (y + size) * f / z);
         if (right < 0 || left > width || top > height || bottom < 0) return;
         double fog = Math.max(0.2, Math.min(1, 1.25 - z / 18));
+        // Kleine (ferne) Blöcke brauchen weniger Pixel.
+        int n = right - left >= 24 ? 8 : right - left >= 10 ? 4 : 2;
+        int skip = 8 / n;
         if (y > 0) {   // Oberseite
             int far = (int) (horizon + y * f / back);
-            int step = Math.max(1, (top - far) / 10);
+            int step = Math.max(2, (top - far) / n);
             for (int row = far; row < top; row += step) {
                 double depth = y * f / Math.max(1, row - horizon);
-                graphics.fill((int) (cx + x * f / depth), row, (int) Math.ceil(cx + (x + size) * f / depth),
-                        Math.min(top, row + step), shade(color, fog * 1.3));
+                int v = Math.max(0, Math.min(7, (int) ((back - depth) / size * n) * skip));
+                double x0 = cx + x * f / depth, part = size * f / depth / n;
+                for (int u = 0; u < n; u++)
+                    graphics.fill((int) (x0 + u * part), row, (int) Math.ceil(x0 + (u + 1) * part),
+                            Math.min(top, row + step), shade(texel(kind, 1, u * skip, v), fog * 1.25));
             }
         }
         double side = x > 0 ? x : x + size < 0 ? x + size : 0;
         if (side != 0) {
             int near = (int) (cx + side * f / z);
             int far = (int) (cx + side * f / back);
-            int step = Math.max(1, Math.abs(near - far) / 10);
+            int step = Math.max(2, Math.abs(near - far) / n);
             for (int column = Math.min(near, far); column < Math.max(near, far); column += step) {
                 double depth = side * f / (column == cx ? 1 : column - cx);
-                graphics.fill(column, (int) (horizon + y * f / depth),
-                        Math.min(Math.max(near, far), column + step),
-                        (int) Math.ceil(horizon + (y + size) * f / depth), shade(color, fog * 0.65));
+                int u = Math.max(0, Math.min(7, (int) ((depth - z) / size * n) * skip));
+                double y0 = horizon + y * f / depth, part = size * f / depth / n;
+                for (int v = 0; v < n; v++)
+                    graphics.fill(column, (int) (y0 + v * part), Math.min(Math.max(near, far), column + step),
+                            (int) Math.ceil(y0 + (v + 1) * part), shade(texel(kind, 0, u, v * skip), fog * 0.6));
             }
         }
-        graphics.fill(left, top, right, bottom, shade(color, fog * 0.35));
-        graphics.fill(left + 1, top + 1, right - 1, bottom - 1, shade(color, fog * 0.95));
+        double w = (right - left) / (double) n, h = (bottom - top) / (double) n;
+        for (int u = 0; u < n; u++)
+            for (int v = 0; v < n; v++)
+                graphics.fill((int) (left + u * w), (int) (top + v * h), (int) Math.ceil(left + (u + 1) * w),
+                        (int) Math.ceil(top + (v + 1) * h), shade(texel(kind, 0, u * skip, v * skip), fog * 0.9));
     }
 
     private static int shade(int color, double light) {

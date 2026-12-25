@@ -1,5 +1,11 @@
 package de.blockspiel;
 
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.network.chat.Component;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -15,6 +21,19 @@ public class BlockspielClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        // Der Splitter-Slot über dem Inventar (nur in Blockvoid).
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (!(screen instanceof InventoryScreen) || !Blockspiel.voidActive) return;
+            Button slot = Button.builder(Component.literal("✦ " + Blockspiel.shardCount), button -> {
+                        if (Blockspiel.shardCount < 3) return;
+                        Blockspiel.igniteRequest = true;
+                        client.gui.setScreen(null);
+                    })
+                    .bounds(width / 2 + 40, height / 2 - 83 - 24, 48, 22)
+                    .tooltip(Tooltip.create(Component.literal("Lichtfragmente. Ab 3 anklicken: Lichtwelle zünden.")))
+                    .build();
+            Screens.getWidgets(screen).add(slot);
+        });
         KeyMapping.Category category = KeyMapping.Category.register(
                 Identifier.fromNamespaceAndPath("blockspiel", "main"));
         KeyMapping key = KeyMappingHelper.registerKeyMapping(new KeyMapping(
@@ -36,6 +55,7 @@ public class BlockspielClient implements ClientModInitializer {
             }
             if (!isVoid || wasVoid) VoidPack.tick(client);
             DarkScreen.tickMusic();
+            DigitalPack.tick(client);
             if (client.player != null && Stalker.cutscene && client.gui.screen() == null)
                 client.gui.setScreen(new CutsceneScreen());
             // X - GAMES Ladebildschirm mit schwarzem Hintergrund.
