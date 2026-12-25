@@ -92,11 +92,17 @@ final class VoidPack {
             Resource original = client.getResourceManager().getResourceStack(id).get(0);
             try (InputStream in = original.open()) {
                 String code = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                if (name.equals("terrain")) code = zoneInput(code);
-                Files.writeString(folder.resolve(name + ".fsh"), gray(code, name.equals("terrain")));
+                if (name.equals("entity")) code = mobShader(code);
+                else {
+                    if (name.equals("terrain")) code = zoneInput(code);
+                    code = gray(code, name.equals("terrain"));
+                }
+                Files.writeString(folder.resolve(name + ".fsh"), code);
             }
         }
         writeTerrainVertex(client, folder);
+        writeEntityVertex(client, folder);
+        MobSkins.write(client, root);
     }
 
     // Blöcke in einer Farbzone behalten ihre Farbe und sind auch ohne Fackel hell.
@@ -121,6 +127,36 @@ final class VoidPack {
                     .replace("texCoord0 = UV0;", "texCoord0 = UV0;\n" + check);
             Files.writeString(folder.resolve("terrain.vsh"), code);
         }
+    }
+
+    // Fernglas erkennen: beim Durchschauen ist das Bild stark vergrößert.
+    private static void writeEntityVertex(Minecraft client, Path folder) throws IOException {
+        Identifier id = Identifier.parse("minecraft:shaders/core/entity.vsh");
+        try (InputStream in = client.getResourceManager().getResourceStack(id).get(0).open()) {
+            String code = new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("void main() {", "layout(location = 8) out float zoomed;\n\nvoid main() {\n"
+                            + "    zoomed = ProjMat[1][1] > 6.0 ? 1.0 : 0.0;");
+            Files.writeString(folder.resolve("entity.vsh"), code);
+        }
+    }
+
+    // Mobs sind schwarz mit weißen Augen; durchs Fernglas sieht man sie in Schwarz-Weiß.
+    private static String mobShader(String code) {
+        return code.replace("void main()", "layout(location = 8) in float zoomed;\n\nvoid colored_main()") + """
+
+                void main() {
+                    colored_main();
+                #ifndef OIT_ALPHA_ONLY
+                    vec4 texel = texture(Sampler0, texCoord0);
+                    float mark = texel.a * 255.0;
+                    vec3 weights = vec3(0.299, 0.587, 0.114);
+                    if (abs(mark - 252.0) < 0.5) fragColor = vec4(1.0);
+                    else if (abs(mark - 253.0) < 0.5)
+                        fragColor.rgb = zoomed > 0.5 ? vec3(dot(texel.rgb, weights)) : vec3(0.0);
+                    else fragColor.rgb = vec3(dot(fragColor.rgb, weights));
+                #endif
+                }
+                """;
     }
 
     private static String zoneInput(String code) {

@@ -22,6 +22,24 @@ public class SkyMixin {
         if (!Blockspiel.voidActive) return;
         // Nur ersetzen, wenn der Typ passt, sonst stürzt das Spiel ab.
         Object old = cir.getReturnValue();
+        var world = net.minecraft.client.Minecraft.getInstance().level;
+        // Im Nether hilft grauer Nebel: schwarze Umrisse sind davor zu erkennen.
+        if (world != null && world.dimension() == net.minecraft.world.level.Level.NETHER) {
+            if (attribute == EnvironmentAttributes.FOG_COLOR) {
+                if (old instanceof Vector3fc) cir.setReturnValue(new Vector3f(0.14F, 0.14F, 0.14F));
+                else if (old instanceof Vector4fc) cir.setReturnValue(new Vector4f(0.14F, 0.14F, 0.14F, 1.0F));
+                else if (old instanceof Integer) cir.setReturnValue(Integer.valueOf(0xFF242424));
+                return;
+            }
+            if (attribute == EnvironmentAttributes.FOG_START_DISTANCE && old instanceof Float) {
+                cir.setReturnValue(Float.valueOf(2.0F));
+                return;
+            }
+            if (attribute == EnvironmentAttributes.FOG_END_DISTANCE && old instanceof Float) {
+                cir.setReturnValue(Float.valueOf(32.0F));
+                return;
+            }
+        }
         if (attribute == EnvironmentAttributes.SKY_COLOR || attribute == EnvironmentAttributes.FOG_COLOR) {
             if (old instanceof Vector3fc) cir.setReturnValue(new Vector3f(0.0F, 0.0F, 0.0F));
             else if (old instanceof Vector4fc) cir.setReturnValue(new Vector4f(0.0F, 0.0F, 0.0F, 1.0F));

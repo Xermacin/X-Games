@@ -15,17 +15,17 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightBlock;
 
-// Blockvoid: Mobs sind schwarze Geister mit weißen Augen; Licht und Abbrennen der Fackeln.
+// Blockvoid: schwarze Zipfel an den Mobs, Fernglas, Licht und Abbrennen der Fackeln.
 final class VoidFx {
     private record Light(ServerLevel level, BlockPos pos) {}
 
@@ -40,7 +40,9 @@ final class VoidFx {
     private final Map<Torch, Integer> placed = new HashMap<>();        // Restzeit platzierter Fackeln
     private int scan;
 
-    void tick(MinecraftServer server, boolean running) {
+    private final Map<ServerPlayer, Integer> scoping = new HashMap<>();
+
+    void tick(MinecraftServer server, boolean running, int cooldownSeconds) {
         if (!Blockspiel.voidActive) {
             clear();
             return;
@@ -49,6 +51,7 @@ final class VoidFx {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             ServerLevel level = (ServerLevel) player.level();
             handLight(level, player);
+            spyglass(player, cooldownSeconds);
             if (running) {
                 burnHeld(server, player);
                 if (scan % 20 == 0) findTorches(level, player.blockPosition());
@@ -64,15 +67,31 @@ final class VoidFx {
         });
         for (Mob mob : near) {
             if (!mob.isAlive()) continue;
-            // Den echten Mob verstecken, man sieht nur den Geist.
-            if (server.getTickCount() % 20 == 0 || !ghosts.containsKey(mob))
-                mob.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 60, 0, false, false));
+            // Im Nether greift nichts an.
+            if (mob.level().dimension() == Level.NETHER) mob.setTarget(null);
             List<Entity> parts = ghosts.computeIfAbsent(mob, m -> create(server, m));
             for (Entity part : parts) {
                 part.setPos(mob.getX(), mob.getY(), mob.getZ());
-                part.setYRot(mob.getYHeadRot());
+                part.setYRot(mob.yBodyRot);
             }
         }
+    }
+
+    // 5 Sekunden durchschauen, danach Abklingzeit.
+    private void spyglass(ServerPlayer player, int cooldownSeconds) {
+        int used = scoping.getOrDefault(player, 0);
+        if (player.isScoping()) {
+            scoping.put(player, used + 1);
+            if (used + 1 < 5 * 20) return;
+        } else if (used == 0) {
+            return;
+        }
+        scoping.remove(player);
+        ItemStack glass = player.getMainHandItem().is(Items.SPYGLASS)
+                ? player.getMainHandItem() : player.getOffhandItem();
+        if (!glass.is(Items.SPYGLASS)) glass = new ItemStack(Items.SPYGLASS);
+        player.stopUsingItem();
+        player.getCooldowns().addCooldown(glass, cooldownSeconds * 20);
     }
 
     private static boolean isTorch(String name) {
@@ -118,19 +137,18 @@ final class VoidFx {
         });
     }
 
-    // Der Geist: Körper, Kopf, drei Zipfel und die Augen genau auf dem Gesicht.
+    // Infizierter Look: schwarze Zipfel, die vom Mob herunterhängen.
     private List<Entity> create(MinecraftServer server, Mob mob) {
-        float h = Math.max(0.7F, mob.getBbHeight());
-        float w = Mth.clamp(mob.getBbWidth(), 0.45F, 1.2F);
+        float h = Math.max(0.5F, mob.getBbHeight());
+        float w = Mth.clamp(mob.getBbWidth(), 0.4F, 1.4F);
+        float[][] spots = {{-0.5F, 0.1F, 0.4F}, {0.5F, -0.2F, 0.3F}, {-0.25F, -0.5F, 0.35F},
+                {0.2F, -0.5F, 0.22F}, {0.45F, 0.35F, 0.45F}, {-0.45F, -0.3F, 0.25F}};
         List<Entity> parts = new ArrayList<>();
-        box(server, mob, parts, -w / 2, h * 0.25F, -w / 2, w, h * 0.6F, w);
-        box(server, mob, parts, -w * 0.38F, h * 0.85F, -w * 0.38F, w * 0.76F, h * 0.15F, w * 0.76F);
-        for (int i = -1; i <= 1; i++)
-            box(server, mob, parts, i * w * 0.36F - w * 0.14F, h * (i == 0 ? 0.02F : 0.1F), -w * 0.3F,
-                    w * 0.28F, h * (i == 0 ? 0.23F : 0.15F), w * 0.6F);
-        spawn(server, mob, parts, "text_display", "{text:\"\u25a0 \u25a0\",background:0,"
-                + "brightness:{sky:15,block:15},teleport_duration:2,transformation:"
-                + transformation(0, h * 0.62F, w / 2 + 0.02F, w * 1.2F, w * 1.2F, w * 1.2F) + "}");
+        for (float[] spot : spots) {
+            float length = h * spot[2];
+            box(server, mob, parts, spot[0] * w - 0.035F, h * 0.55F - length, spot[1] * w - 0.035F,
+                    0.07F, length, 0.07F);
+        }
         return parts;
     }
 
@@ -192,6 +210,7 @@ final class VoidFx {
         lights.clear();
         ghosts.values().forEach(parts -> parts.forEach(Entity::discard));
         ghosts.clear();
+        scoping.clear();
         held.clear();
         placed.clear();
     }

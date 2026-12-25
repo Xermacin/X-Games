@@ -1,5 +1,6 @@
 package de.blockspiel;
 
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -170,6 +171,11 @@ public class Blockspiel implements ModInitializer {
                         .then(Commands.literal("ultra").executes(ctx -> choose(ctx.getSource().getServer(), 3, 11 * 16, true, 20)))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
         ServerTickEvents.END_SERVER_TICK.register(this::safeTick);
+        // Im Nether kann einem kein Mob etwas tun.
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> !(voidActive
+                && entity instanceof net.minecraft.world.entity.player.Player
+                && entity.level().dimension() == net.minecraft.world.level.Level.NETHER
+                && source.getEntity() instanceof net.minecraft.world.entity.Mob));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> voidFx.clear());
     }
 
@@ -425,6 +431,8 @@ public class Blockspiel implements ModInitializer {
             for (Block block : found) revealed.add(BuiltInRegistries.BLOCK.getKey(block).getPath());
             voidActive = true;
             publishZones(server);
+            run(server, "give @a minecraft:spyglass");
+            run(server, "give @a minecraft:torch 2");
         }
         return 1;
     }
@@ -845,7 +853,7 @@ public class Blockspiel implements ModInitializer {
     // Ein Fehler im Spiel soll Minecraft nicht abstürzen lassen.
     private void safeTick(MinecraftServer server) {
         try {
-            voidFx.tick(server, running);
+            voidFx.tick(server, running, 10 + choices);   // 15 / 20 / 25 / 30 s
             tick(server);
         } catch (Exception e) {
             e.printStackTrace();
