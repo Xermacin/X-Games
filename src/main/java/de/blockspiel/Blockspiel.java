@@ -845,7 +845,7 @@ public class Blockspiel implements ModInitializer {
     // Ein Fehler im Spiel soll Minecraft nicht abstürzen lassen.
     private void safeTick(MinecraftServer server) {
         try {
-            voidFx.tick(server);
+            voidFx.tick(server, running);
             tick(server);
         } catch (Exception e) {
             e.printStackTrace();

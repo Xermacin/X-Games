@@ -103,14 +103,18 @@ final class VoidPack {
     private static void writeTerrainVertex(Minecraft client, Path folder) throws IOException {
         Identifier id = Identifier.parse("minecraft:shaders/core/terrain.vsh");
         Resource original = client.getResourceManager().getResourceStack(id).get(0);
-        StringBuilder check = new StringBuilder("zoneColor = 0.0;\n");
+        StringBuilder check = new StringBuilder("float edge = 10000.0;\n");
         var zones = Blockspiel.colorZones;
         for (int[] z : zones.subList(Math.max(0, zones.size() - 200), zones.size())) {
-            check.append("if (length(Position + vec3(ChunkPosition - ivec3(")
+            check.append("edge = min(edge, length(Position + vec3(ChunkPosition - ivec3(")
                     .append(z[0]).append(", ").append(z[1]).append(", ").append(z[2])
-                    .append(")) - vec3(0.5)) <= ").append(z[3]).append(".0) zoneColor = 1.0;\n");
+                    .append(")) - vec3(0.5)) - ").append(z[3]).append(".0);\n");
         }
-        check.append("#ifndef OIT_ALPHA_ONLY\nif (zoneColor > 0.5) vertexColor = Color;\n#endif\n");
+        // Farbe -> breiter hell grauer Ring (8 Blöcke) -> weicher Verlauf ins Schwarze (10 Blöcke).
+        check.append("zoneColor = 1.0 - smoothstep(-2.0, 2.0, edge);\n")
+                .append("#ifndef OIT_ALPHA_ONLY\n")
+                .append("vertexColor.rgb = max(vertexColor.rgb, Color.rgb * (1.0 - smoothstep(8.0, 18.0, edge)));\n")
+                .append("#endif\n");
         try (InputStream in = original.open()) {
             String code = new String(in.readAllBytes(), StandardCharsets.UTF_8)
                     .replace("void main()", "layout(location = 5) out float zoneColor;\n\nvoid main()")
@@ -125,15 +129,16 @@ final class VoidPack {
 
     // Die alte main-Funktion läuft zuerst, danach wird die Farbe zu Grau.
     private static String gray(String code, boolean zones) {
-        String rule = zones ? "if (zoneColor < 0.5) " : "";
+        String gray = "vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)))";
+        String result = zones ? "mix(" + gray + ", fragColor.rgb, zoneColor)" : gray;
         return code.replace("void main()", "void colored_main()") + """
 
                 void main() {
                     colored_main();
                 #ifndef OIT_ALPHA_ONLY
-                    RULEfragColor.rgb = vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)));
+                    fragColor.rgb = RESULT;
                 #endif
                 }
-                """.replace("RULE", rule);
+                """.replace("RESULT", result);
     }
 }

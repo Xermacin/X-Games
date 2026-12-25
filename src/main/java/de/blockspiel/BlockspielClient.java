@@ -35,6 +35,12 @@ public class BlockspielClient implements ClientModInitializer {
                 client.gui.setScreen(new DarkScreen());
             }
             if (!isVoid || wasVoid) VoidPack.tick(client);
+            DarkScreen.tickMusic();
+            // X - GAMES Ladebildschirm mit schwarzem Hintergrund.
+            if (!client.options.darkMojangStudiosBackground().get()) {
+                client.options.darkMojangStudiosBackground().set(true);
+                client.options.save();
+            }
             if (seenTask != Blockspiel.taskPopups && client.player != null && client.gui.screen() == null) {
                 seenTask = Blockspiel.taskPopups;
                 if (Blockspiel.taskOpen) client.gui.setScreen(new TaskScreen());
