@@ -124,8 +124,8 @@ public class Blockspiel implements ModInitializer {
 
     public static volatile boolean voidActive;
     static volatile int voidVersion;
-    static volatile int revealRadius;   // Horn: so weit sind die Mobs sichtbar, 0 = aus
-    static volatile boolean fog;        // ganz leichter Nebel
+    public static volatile int revealRadius;   // Horn: so weit sind die Mobs sichtbar, 0 = aus
+    public static volatile boolean fog;        // ganz leichter Nebel
     // Farbzonen der aktuellen Dimension: x, y, z, Radius.
     static volatile List<int[]> colorZones = List.of();
     private final List<int[]> zones = new ArrayList<>();   // x, y, z, Radius, Dimension
