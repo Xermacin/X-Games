@@ -88,7 +88,8 @@ final class VoidFx {
 
     // Unsichtbarer Lichtblock beim Spieler, solange er eine Lichtquelle hält.
     private void handLight(ServerLevel level, ServerPlayer player) {
-        int power = Math.max(power(player.getMainHandItem()), power(player.getOffhandItem()));
+        boolean holds = Math.max(power(player.getMainHandItem()), power(player.getOffhandItem())) > 0;
+        int power = holds ? 14 : 0;   // wie eine Fackel
         BlockPos head = BlockPos.containing(player.getX(), player.getEyeY(), player.getZ());
         Light old = lights.get(player);
         boolean same = old != null && old.level() == level && old.pos().equals(head)

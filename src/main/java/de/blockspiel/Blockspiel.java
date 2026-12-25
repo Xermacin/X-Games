@@ -122,6 +122,10 @@ public class Blockspiel implements ModInitializer {
 
     public static volatile boolean voidActive;
     static volatile int voidVersion;
+    // Farbzonen der aktuellen Dimension: x, y, z, Radius.
+    static volatile List<int[]> colorZones = List.of();
+    private final List<int[]> zones = new ArrayList<>();   // x, y, z, Radius, Dimension
+    private int shownZone;
     private int choices = 10;             // so viele Blöcke sind rot umrandet
     private final List<BlockPos> marks = new ArrayList<>();
     private BlockPos voidPos;              // nur dieser umrandete Block zählt
@@ -420,7 +424,7 @@ public class Blockspiel implements ModInitializer {
             revealed.clear();
             for (Block block : found) revealed.add(BuiltInRegistries.BLOCK.getKey(block).getPath());
             voidActive = true;
-            voidVersion++;
+            publishZones(server);
         }
         return 1;
     }
@@ -492,7 +496,18 @@ public class Blockspiel implements ModInitializer {
         say(server, "Ein Schattenjäger ist da...");
     }
 
+    private void publishZones(MinecraftServer server) {
+        shownZone = zone(server);
+        colorZones = zones.stream().filter(z -> z[4] == shownZone).toList();
+        voidVersion++;
+    }
+
+    private Path zoneFile(MinecraftServer server) {
+        return server.getWorldPath(LevelResource.ROOT).resolve("blockspiel-zones.txt");
+    }
+
     private void tickVoid(MinecraftServer server) {
+        if (zone(server) != shownZone) publishZones(server);
         if (voidBlock != null && server.getTickCount() % 40 == 0) {
             // Zu weit weg: neue Umrandungen in der Nähe, die Zeit läuft weiter.
             boolean close = server.getPlayerList().getPlayers().stream()
@@ -531,10 +546,16 @@ public class Blockspiel implements ModInitializer {
             if (!box.intersects(new AABB(voidPos))) continue;
             found.add(voidBlock);
             revealed.add(BuiltInRegistries.BLOCK.getKey(voidBlock).getPath());
-            voidVersion++;
+            // Je seltener der Block und je schwerer, desto größer der Kreis: 10 bis 60 Blöcke.
+            int radius = 10 * (1 + tier(voidBlock) + Math.max(0, choices / 5 - 1));
+            zones.add(new int[] {voidPos.getX(), voidPos.getY(), voidPos.getZ(), radius, zone(server)});
+            write(zoneFile(server), zones.stream()
+                    .map(z -> z[0] + " " + z[1] + " " + z[2] + " " + z[3] + " " + z[4]).toList());
+            publishZones(server);
             write(voidFile(server), found.stream()
                     .map(b -> BuiltInRegistries.BLOCK.getKey(b).toString()).toList());
-            say(server, "Gefunden: " + voidBlock.getName().getString());
+            say(server, "Gefunden: " + voidBlock.getName().getString()
+                    + "! Farbe im Umkreis von " + radius + " Blöcken ist zurück.");
             if (++streak % 3 == 0) {
                 jokers++;
                 say(server, "Joker erhalten! Taste J überspringt einen Block.");
@@ -986,6 +1007,15 @@ public class Blockspiel implements ModInitializer {
         voidActive = false;
         voidBlock = null;
         found.clear();
+        zones.clear();
+        colorZones = List.of();
+        try {
+            if (Files.exists(zoneFile(server)))
+                for (String line : Files.readAllLines(zoneFile(server)))
+                    zones.add(java.util.Arrays.stream(line.trim().split(" ")).mapToInt(Integer::parseInt).toArray());
+        } catch (IOException | NumberFormatException e) {
+            e.printStackTrace();
+        }
         marks.clear();
         streak = jokers = 0;
         current = previous = lost = null;

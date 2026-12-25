@@ -11,6 +11,7 @@ public class BlockspielClient implements ClientModInitializer {
     private int seenTask;
     private int seenDice;
     private int waiting;
+    private boolean wasVoid;
 
     @Override
     public void onInitializeClient() {
@@ -26,7 +27,14 @@ public class BlockspielClient implements ClientModInitializer {
                 "key.blockspiel.joker", InputConstants.Type.KEYBOARD, InputConstants.KEY_J, category));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            VoidPack.tick(client);
+            // Erst die Animation, danach lädt VoidPack die Dunkelheit.
+            boolean isVoid = client.player != null && Blockspiel.voidActive;
+            if (!isVoid) wasVoid = false;
+            else if (!wasVoid && client.gui.screen() == null) {
+                wasVoid = true;
+                client.gui.setScreen(new DarkScreen());
+            }
+            if (!isVoid || wasVoid) VoidPack.tick(client);
             if (seenTask != Blockspiel.taskPopups && client.player != null && client.gui.screen() == null) {
                 seenTask = Blockspiel.taskPopups;
                 if (Blockspiel.taskOpen) client.gui.setScreen(new TaskScreen());

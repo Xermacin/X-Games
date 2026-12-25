@@ -17,6 +17,36 @@ final class VoidPack {
     private static final String[] SHADERS = {"terrain", "block", "entity", "item", "particle", "clouds"};
 
     private static boolean broken;
+    private static int seen = -1;
+
+    // Helligkeit nur durch Lichtquellen: ohne Licht ganz schwarz, eine Fackel reicht etwa 5 Blöcke.
+    private static final String LIGHTMAP = """
+            #version 330
+            #extension GL_ARB_separate_shader_objects : require
+
+            layout(std140) uniform LightmapInfo {
+                float SkyFactor;
+                float BlockFactor;
+                float NightVisionFactor;
+                float DarknessScale;
+                float BossOverlayWorldDarkeningFactor;
+                float BrightnessFactor;
+                vec3 BlockLightTint;
+                vec3 SkyLightColor;
+                vec3 AmbientColor;
+                vec3 NightVisionColor;
+            } lightmapInfo;
+
+            layout(location = 0) in vec2 texCoord;
+
+            layout(location = 0) out vec4 fragColor;
+
+            void main() {
+                float level = floor(texCoord.x * 16);
+                float light = clamp((level - 7.0) / 6.0, 0.0, 1.0) + lightmapInfo.BrightnessFactor * 0.0;
+                fragColor = vec4(vec3(light), 1.0);
+            }
+            """;
 
     static void tick(Minecraft client) {
         if (broken) return;
@@ -31,7 +61,8 @@ final class VoidPack {
     private static void update(Minecraft client) throws IOException {
         boolean wanted = client.player != null && Blockspiel.voidActive;
         boolean active = client.getResourcePackRepository().getSelectedIds().contains(ID);
-        if (wanted && !active && client.gui.screen() == null) {
+        if (wanted && (!active || seen != Blockspiel.voidVersion) && client.gui.screen() == null) {
+            seen = Blockspiel.voidVersion;
             build(client);
             client.getResourcePackRepository().reload();
             client.getResourcePackRepository().addPack(ID);
@@ -54,27 +85,55 @@ final class VoidPack {
         Files.createDirectories(folder);
         Files.writeString(root.resolve("pack.mcmeta"),
                 "{\"pack\":{\"description\":\"Blockvoid\",\"min_format\":65,\"max_format\":999}}");
+        Files.writeString(folder.resolve("lightmap.fsh"), LIGHTMAP);
         for (String name : SHADERS) {
             Identifier id = Identifier.parse("minecraft:shaders/core/" + name + ".fsh");
             // Unterste Ebene = der originale Shader von Minecraft.
             Resource original = client.getResourceManager().getResourceStack(id).get(0);
             try (InputStream in = original.open()) {
                 String code = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                Files.writeString(folder.resolve(name + ".fsh"), gray(code));
+                if (name.equals("terrain")) code = zoneInput(code);
+                Files.writeString(folder.resolve(name + ".fsh"), gray(code, name.equals("terrain")));
             }
+        }
+        writeTerrainVertex(client, folder);
+    }
+
+    // Blöcke in einer Farbzone behalten ihre Farbe und sind auch ohne Fackel hell.
+    private static void writeTerrainVertex(Minecraft client, Path folder) throws IOException {
+        Identifier id = Identifier.parse("minecraft:shaders/core/terrain.vsh");
+        Resource original = client.getResourceManager().getResourceStack(id).get(0);
+        StringBuilder check = new StringBuilder("zoneColor = 0.0;\n");
+        var zones = Blockspiel.colorZones;
+        for (int[] z : zones.subList(Math.max(0, zones.size() - 200), zones.size())) {
+            check.append("if (length(Position + vec3(ChunkPosition - ivec3(")
+                    .append(z[0]).append(", ").append(z[1]).append(", ").append(z[2])
+                    .append(")) - vec3(0.5)) <= ").append(z[3]).append(".0) zoneColor = 1.0;\n");
+        }
+        check.append("#ifndef OIT_ALPHA_ONLY\nif (zoneColor > 0.5) vertexColor = Color;\n#endif\n");
+        try (InputStream in = original.open()) {
+            String code = new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("void main()", "layout(location = 5) out float zoneColor;\n\nvoid main()")
+                    .replace("texCoord0 = UV0;", "texCoord0 = UV0;\n" + check);
+            Files.writeString(folder.resolve("terrain.vsh"), code);
         }
     }
 
+    private static String zoneInput(String code) {
+        return code.replace("void main()", "layout(location = 5) in float zoneColor;\n\nvoid main()");
+    }
+
     // Die alte main-Funktion läuft zuerst, danach wird die Farbe zu Grau.
-    private static String gray(String code) {
+    private static String gray(String code, boolean zones) {
+        String rule = zones ? "if (zoneColor < 0.5) " : "";
         return code.replace("void main()", "void colored_main()") + """
 
                 void main() {
                     colored_main();
                 #ifndef OIT_ALPHA_ONLY
-                    fragColor.rgb = vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)));
+                    RULEfragColor.rgb = vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)));
                 #endif
                 }
-                """;
+                """.replace("RULE", rule);
     }
 }
