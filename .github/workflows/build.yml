@@ -5,6 +5,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: ZIP entpacken
+        run: |
+          rm -rf src
+          unzip -o blockspiel-komplett.zip -x ".github/*"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
