@@ -51,7 +51,7 @@ public class BlockspielClient implements ClientModInitializer {
             while (key.consumeClick()) {
                 if (client.player == null) continue;
                 if (Blockspiel.started) client.player.connection.sendCommand("blockspiel");
-                else client.gui.setScreen(new GameScreen());
+                else client.gui.setScreen(new SpoilerScreen());
             }
         });
     }

@@ -8,6 +8,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 public class GameScreen extends Screen {
+    static boolean spoilers;   // nur dann gibt es Erklärungen
+
     GameScreen() {
         super(Component.literal("Spiel wählen"));
     }
@@ -21,14 +23,15 @@ public class GameScreen extends Screen {
         game("⚒  BLOCKRUN", ChatFormatting.AQUA, "Crafte gegen die Zeit",
                 "Zu langsam: Block weg und Slot gesperrt.", "run ", -6);
         game("☠  BLOCKVOID", ChatFormatting.LIGHT_PURPLE, "Finde Blöcke in der Dunkelheit",
-                "Alles ist schwarz. Hol dir die Welt zurück.", "void ", 34);
+                "Alles ist dunkel und schwarz-weiß. Nur Licht hilft.", "void ", 34);
     }
 
     private void game(String name, ChatFormatting color, String line, String tip, String prefix, int offset) {
-        addRenderableWidget(Button.builder(Component.literal(name).withStyle(color, ChatFormatting.BOLD),
+        Button button = addRenderableWidget(Button.builder(Component.literal(name).withStyle(color, ChatFormatting.BOLD),
                         b -> minecraft.gui.setScreen(new DifficultyScreen(prefix)))
-                .tooltip(Tooltip.create(Component.literal(tip)))
                 .bounds(width / 2 - 120, height / 2 + offset, 240, 20).build());
+        if (!spoilers) return;
+        button.setTooltip(Tooltip.create(Component.literal(tip)));
         text(Component.literal(line).withStyle(ChatFormatting.DARK_GRAY, ChatFormatting.ITALIC), offset + 24);
     }
 
