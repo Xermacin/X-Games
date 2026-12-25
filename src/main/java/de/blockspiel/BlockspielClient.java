@@ -37,6 +37,8 @@ public class BlockspielClient implements ClientModInitializer {
             }
             if (!isVoid || wasVoid) VoidPack.tick(client);
             DarkScreen.tickMusic();
+            if (client.player != null && Stalker.cutscene && client.gui.screen() == null)
+                client.gui.setScreen(new CutsceneScreen());
             if (client.player != null && seenGifts != Hunter.gifts && client.gui.screen() == null) {
                 seenGifts = Hunter.gifts;
                 client.gui.setScreen(new GiftScreen());

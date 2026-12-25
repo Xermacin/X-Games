@@ -17,6 +17,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.LevelResource;
 
 // Der Schattenjäger: 4 Blöcke groß, rot umrandet, verfolgt eine Zeit lang.
@@ -37,15 +38,15 @@ final class Hunter {
         }
     }
 
+    private final List<VoidBody> skins = new ArrayList<>();
     private final List<Chase> chases = new ArrayList<>();
-    private Mob golden;
     private ServerPlayer chosen;
     private int scene;   // Restzeit der Szene
 
     void appear(MinecraftServer server, int seconds) {
         Path flag = server.getWorldPath(LevelResource.ROOT).resolve("blockspiel-sword.txt");
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            if (!Files.exists(flag) && golden == null) {
+            if (!Files.exists(flag)) {
                 gift(server, player);
                 try {
                     Files.writeString(flag, "ja");
@@ -58,16 +59,12 @@ final class Hunter {
             if (mob == null) continue;
             chases.add(new Chase(mob, player, seconds * 20));
             if (!player.getInventory().hasAnyMatching(Hunter::isSword)) giveSword(server, player);
-            say(player, "Der Schattenjäger verfolgt dich für " + seconds + " Sekunden!");
+            say(player, "Der Voidfresser verfolgt dich für " + seconds + " Sekunden!");
         }
     }
 
+    // Die Szene läuft komplett auf dem Bildschirm, so sieht man sie auch im Dunkeln.
     private void gift(MinecraftServer server, ServerPlayer player) {
-        golden = spawn(server, player, "gold", "^ ^ ^6");
-        if (golden == null) return;
-        run(server, "data merge entity " + golden.getStringUUID() + " {NoAI:1b}");
-        run(server, "execute as " + player.getStringUUID() + " at @s run tp @s ~ ~ ~ facing entity "
-                + golden.getStringUUID() + " eyes");
         chosen = player;
         scene = 14 * 20;
         gifts++;
@@ -85,11 +82,10 @@ final class Hunter {
         run(server, "attribute " + id + " minecraft:scale base set 2.05");   // 4 Blöcke
         run(server, "attribute " + id + " minecraft:follow_range base set 128");
         run(server, "effect give " + id + " minecraft:fire_resistance infinite 0 true");
-        run(server, "data merge entity " + id + " {Glowing:1b,PersistenceRequired:1b}");
-        String team = "bv_" + color;
-        run(server, "team add " + team);
-        run(server, "team modify " + team + " color " + color);
-        run(server, "team join " + team + " " + id);
+        run(server, "data merge entity " + id + " {PersistenceRequired:1b,Silent:1b,IsBaby:0b,CustomName:'Voidfresser'}");
+        run(server, "effect give " + id + " minecraft:invisibility infinite 0 true");
+        run(server, "item replace entity " + id + " weapon.mainhand with minecraft:air");
+        skins.add(new VoidBody(server, mob));
         return mob;
     }
 
@@ -101,15 +97,28 @@ final class Hunter {
         if (scene > 0 && --scene == 0) {
             giveSword(server, chosen);
             say(chosen, "Du hast das Schattenschwert erhalten.");
-            golden.discard();
-            golden = null;
         }
+        // Wer die Szene schon gesehen hat, bekommt ein fehlendes Schwert nach.
+        if (scene == 0 && server.getTickCount() % 100 == 0 && Files.exists(
+                server.getWorldPath(LevelResource.ROOT).resolve("blockspiel-sword.txt"))) {
+            for (ServerPlayer player : server.getPlayerList().getPlayers())
+                if (player.isAlive() && !player.getInventory().hasAnyMatching(Hunter::isSword)
+                        && !isSword(player.containerMenu.getCarried())) giveSword(server, player);
+        }
+        skins.removeIf(skin -> {
+            if (skin.alive()) {
+                skin.update();
+                return false;
+            }
+            skin.remove();
+            return true;
+        });
         if (!running) return;
         chases.removeIf(chase -> {
             if (!chase.mob.isAlive()) return true;
             if (--chase.left <= 0) {
                 chase.mob.discard();
-                say(chase.player, "Du bist dem Schattenjäger entkommen.");
+                say(chase.player, "Du bist dem Voidfresser entkommen.");
                 return true;
             }
             if (chase.left % 10 == 0 && chase.player.isAlive() && chase.mob.level() == chase.player.level()) {
@@ -125,13 +134,13 @@ final class Hunter {
 
     // false = kein Schaden.
     boolean allowDamage(LivingEntity target, DamageSource source) {
-        if (target == golden || (scene > 0 && target == chosen)) return false;
+        if (scene > 0 && target == chosen) return false;
         for (Chase chase : chases) {
             if (chase.mob != target) continue;
             if (source.getEntity() instanceof ServerPlayer player && isSword(player.getMainHandItem())) {
                 if (++chase.hits >= 3) {
                     chase.mob.discard();
-                    say(player, "Du hast den Schattenjäger aufgehalten!");
+                    say(player, "Du hast den Voidfresser aufgehalten!");
                 } else {
                     say(player, "Treffer " + chase.hits + " von 3!");
                 }
@@ -146,16 +155,18 @@ final class Hunter {
     }
 
     private void giveSword(MinecraftServer server, ServerPlayer player) {
-        run(server, "give " + player.getStringUUID() + " minecraft:netherite_sword["
-                + "item_model=\"blockspiel:shadow_sword\",custom_name=\"Schattenschwert\","
-                + "enchantment_glint_override=true,unbreakable={}]");
+        ItemStack sword = new ItemStack(Items.NETHERITE_SWORD);
+        sword.set(DataComponents.ITEM_MODEL, Identifier.parse("blockspiel:shadow_sword"));
+        sword.set(DataComponents.CUSTOM_NAME, Component.literal("Schattenschwert"));
+        sword.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+        if (!player.getInventory().add(sword)) player.drop(sword, false);
     }
 
     void clear() {
         chases.forEach(c -> c.mob.discard());
         chases.clear();
-        if (golden != null) golden.discard();
-        golden = null;
+        skins.forEach(VoidBody::remove);
+        skins.clear();
         scene = 0;
     }
 
