@@ -222,7 +222,6 @@ final class Stalker {
         if (!(entity instanceof Mob m)) return;
         m.setPos(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
         m.setNoAi(true);             // wir bewegen ihn selbst
-        m.setInvulnerable(true);
         m.setPersistenceRequired();
         m.setGlowingTag(true);
         level.addFreshEntity(m);
@@ -230,6 +229,7 @@ final class Stalker {
         String id = m.getStringUUID();
         run(server, "item replace entity " + id + " armor.head with minecraft:netherite_helmet");
         run(server, "item replace entity " + id + " armor.chest with minecraft:netherite_chestplate");
+        run(server, "data merge entity " + id + " {Invulnerable:1b}");
         run(server, "team add bh_hunter");
         run(server, "team modify bh_hunter color dark_red");
         run(server, "team join bh_hunter " + id);
@@ -340,6 +340,7 @@ final class Stalker {
 
     // false = kein Schaden.
     boolean allowDamage(LivingEntity target, DamageSource source) {
+        if (mob != null && target == mob) return false;
         if (protect == 0 || !(target instanceof ServerPlayer)) return true;
         if (source.is(DamageTypes.GENERIC_KILL)) return true;
         return !(source.is(DamageTypeTags.IS_FALL) || source.getEntity() == null);
