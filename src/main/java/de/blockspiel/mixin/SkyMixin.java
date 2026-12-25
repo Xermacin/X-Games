@@ -59,6 +59,12 @@ public class SkyMixin {
             if (old instanceof Vector4fc) cir.setReturnValue(new Vector4f(0.0F, 0.0F, 0.0F, 0.0F));
             else if (old instanceof Integer) cir.setReturnValue(Integer.valueOf(0));
         } else if (old instanceof Float) {
+            // Lichtwelle: ein negativer Wert sagt dem Shader, wie weit der Scan reicht.
+            long age = System.currentTimeMillis() - Blockspiel.scanStart;
+            if (attribute == EnvironmentAttributes.SKY_FOG_END_DISTANCE && Blockspiel.scanStart > 0 && age < 10000) {
+                cir.setReturnValue(Float.valueOf(-Math.min(64.0F, 0.5F + age * 0.024F) / 100.0F));
+                return;
+            }
             if (attribute == EnvironmentAttributes.SKY_FOG_END_DISTANCE && Blockspiel.revealRadius > 0) {
                 cir.setReturnValue(Float.valueOf(Blockspiel.revealRadius / 100.0F));
                 return;
