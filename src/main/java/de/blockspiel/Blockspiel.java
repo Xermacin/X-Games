@@ -54,7 +54,6 @@ public class Blockspiel implements ModInitializer {
 
     private final Random random = new Random();
     private final VoidFx voidFx = new VoidFx();
-    private final Hunter hunter = new Hunter();
     private final Stalker stalker = new Stalker();
     private final Set<Block> banned = new LinkedHashSet<>();
     private boolean running;
@@ -189,9 +188,7 @@ public class Blockspiel implements ModInitializer {
                 && source.getEntity() instanceof net.minecraft.world.entity.Mob));
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             voidFx.clear();
-            hunter.clear();
         });
-        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) -> hunter.allowDamage(entity, source));
     }
 
     // Schwierigkeit zählt nur beim ersten Start.
@@ -590,7 +587,6 @@ public class Blockspiel implements ModInitializer {
             banned.add(voidBlock);
             save(server);
             streak = 0;
-            hunter.appear(server, 30 + choices * 3);   // 45 / 60 / 75 / 90 s
             nextVoidBlock(server);
             return;
         }
@@ -871,7 +867,6 @@ public class Blockspiel implements ModInitializer {
         try {
             // Abklingzeit 15 / 20 / 25 / 30 s, Reichweite 40 / 32 / 24 / 16 Blöcke.
             voidFx.tick(server, running, 10 + choices, 48 - choices * 8 / 5);
-            hunter.tick(server, running);
             tick(server);
             stalker.tick(server);
         } catch (Exception e) {
@@ -883,6 +878,16 @@ public class Blockspiel implements ModInitializer {
     }
 
     private void tick(MinecraftServer server) {
+        // Alte Schattenschwerter aus früheren Versionen entfernen.
+        if (server.getTickCount() % 40 == 0) {
+            Identifier sword = Identifier.parse("blockspiel:shadow_sword");
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                var inventory = player.getInventory();
+                for (int i = 0; i < inventory.getContainerSize(); i++)
+                    if (sword.equals(inventory.getItem(i).get(net.minecraft.core.component.DataComponents.ITEM_MODEL)))
+                        inventory.setItem(i, ItemStack.EMPTY);
+            }
+        }
         if (!banned.isEmpty()) {
             removeBanned(server);
             removeBannedItems(server);

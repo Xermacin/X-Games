@@ -8,11 +8,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 
-// Start von Blockvoid: ein Meteor schlägt ein und die Welt versinkt in Dunkelheit.
+// Start von Blockvoid: ein Riss öffnet sich, der Boden bricht auf und wird ins schwarze Loch gesaugt.
 public class DarkScreen extends Screen {
-    private static final int IMPACT = 60;    // Einschlag nach 3 Sekunden
-    private static final int BLACK = 110;    // alles schwarz
-    private static final int END = 180;      // 9 Sekunden
+    private static final int IMPACT = 160;   // das Loch explodiert nach 8 Sekunden
+    private static final int BLACK = 190;    // alles schwarz
+    private static final int END = 260;      // 13 Sekunden
     private static SimpleSoundInstance music;
     static int musicTicks;                   // Musik läuft noch etwas weiter
     private int ticks;
@@ -45,6 +45,7 @@ public class DarkScreen extends Screen {
             sound("entity.wither.spawn", 0.6F, 0.6F);
         }
         if (ticks == 30) sound("entity.ender_dragon.growl", 0.7F, 1.0F);
+        if (ticks == 60) sound("block.portal.trigger", 0.6F, 0.8F);
         if (ticks == IMPACT) {
             sound("entity.generic.explode", 0.5F, 1.0F);
             sound("block.end_portal.spawn", 0.7F, 0.8F);
@@ -62,93 +63,140 @@ public class DarkScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
         float time = ticks + a;
         int cx = width / 2;
-        int cy = height / 2;
-        double max = Math.hypot(cx, cy);
+        int horizon = height * 2 / 5;
+        double max = Math.hypot(width, height);
         Random random = new Random(7);
 
-        graphics.pose().pushMatrix();
-        // Beben: erst leicht, beim Einschlag heftig.
-        float shake = time < IMPACT ? 4.0F * time / IMPACT : Math.max(0.0F, 14.0F - (time - IMPACT) * 0.3F);
-        graphics.pose().translate((float) Math.sin(time * 2.7) * shake, (float) Math.cos(time * 3.9) * shake);
+        if (time < BLACK) {
+            float shake = time < 60 ? 0 : Math.min(7.0F, (time - 60) / 14);
+            graphics.pose().pushMatrix();
+            graphics.pose().translate((float) Math.sin(time * 2.7) * shake, (float) Math.cos(time * 3.9) * shake);
 
-        if (time < IMPACT) {
-            float fall = time / IMPACT;
-            // Himmel verdunkelt sich rot.
-            graphics.fill(-20, -20, width + 20, height + 20, (int) (150 * fall) << 24 | 0x200000);
-            double y = -80 + fall * fall * (cy + 80);
-            double x = cx + (1 - fall) * cx * 0.8;
-            int size = 4 + (int) (fall * 8);
-            // Feuerschweif
-            for (int i = 24; i > 0; i--) {
-                int s = size * 4 * (25 - i) / 25 + 2;
-                int tx = (int) (x + i * 7 + Math.sin(time + i) * 4);
-                int ty = (int) (y - i * 9);
-                int color = i < 7 ? 0xFFFFE070 : i < 15 ? 0xE0FF7A10 : 0x90A01000;
-                graphics.fill(tx - s, ty - s, tx + s, ty + s, color);
+            // Himmel mit Sternen.
+            graphics.fill(-20, -20, width + 20, height + 20, 0xFF07030F);
+            graphics.fill(-20, horizon - 30, width + 20, horizon, 0x403A1060);
+            for (int i = 0; i < 120; i++) {
+                int x = random.nextInt(Math.max(1, width));
+                int y = random.nextInt(Math.max(1, height));
+                if ((ticks + i) % 40 > 3) graphics.fill(x, y, x + 1, y + 1, 0xFFB0A0D0);
             }
-            stone(graphics, (int) x, (int) y, size);
-        } else {
-            float since = time - IMPACT;
-            float part = Math.min(1.0F, since / (BLACK - IMPACT));
-            circle(graphics, cx, cy, part * part * max * 1.1, 0xFF000000);
-            // Zwei Druckwellen
-            ring(graphics, cx, cy, since * 14, 0xFFFFFFFF);
-            ring(graphics, cx, cy, since * 9 - 20, 0xC0B060FF);
-            // Risse vom Einschlag
-            if (time < BLACK) {
-                for (int r = 0; r < 14; r++) {
-                    double angle = r * Math.PI / 7 + random.nextDouble() * 0.3;
-                    double px = cx;
-                    double py = cy;
-                    for (int i = 0; i < Math.min(50, since * 3); i++) {
-                        angle += random.nextDouble() * 0.6 - 0.3;
-                        px += Math.cos(angle) * 6;
-                        py += Math.sin(angle) * 6;
-                        graphics.fill((int) px - 2, (int) py - 2, (int) px + 2, (int) py + 2, 0xFF000000);
+
+            // Das schwarze Loch mit leuchtendem, wirbelndem Rand.
+            int holeY = horizon - height / 7;
+            double open = Math.min(1.0, time / 70.0);
+            double radius = open * height / 9.0 * (1 + Math.max(0, time - 60) / 200.0);
+            for (int i = 5; i > 0; i--)
+                circle(graphics, cx, holeY, radius * (1 + i * 0.14), (26 + (5 - i) * 18) << 24 | 0x8030D0);
+            for (int i = 0; i < 220; i++) {
+                double far = 1.05 + ((random.nextDouble() * 1.8 - time * 0.02) % 1.8 + 1.8) % 1.8;
+                double angle = random.nextDouble() * Math.PI * 2 + time * 0.09 / far;
+                int x = (int) (cx + Math.cos(angle) * radius * far * 1.5);
+                int y = (int) (holeY + Math.sin(angle) * radius * far * 0.55);
+                graphics.fill(x, y, x + 3, y + 2, i % 3 == 0 ? 0xFFFFFFFF : 0xFFB060FF);
+            }
+            circle(graphics, cx, holeY, radius, 0xFF000000);
+
+            // Der Boden aus Blöcken, von hinten nach vorne. Einer nach dem anderen reißt sich los.
+            float drift = Math.min(time, 60) / 60;   // Kamerafahrt
+            for (int row = 13; row >= 0; row--)
+                for (int n = 0; n < 16; n++) {
+                    int column = n < 8 ? -8 + n : 15 - n;   // außen zuerst
+                    double leave = 60 + random.nextDouble() * 85 + (13 - row);
+                    double turn = random.nextDouble() * 2 - 1;
+                    int kind = random.nextInt(8);
+                    double p = Math.max(0, Math.min(1, (time - leave) / 45));
+                    if (p >= 1) continue;
+                    double z = 3.5 + row - drift;
+                    double x = column;
+                    double y = 2.6;
+                    double size = 1;
+                    if (p > 0) {
+                        double pull = p * p;
+                        double targetZ = 11;
+                        double targetY = (holeY - horizon) * targetZ / (height * 0.9);
+                        x += (-0.5 - x) * pull + Math.sin(p * 7) * turn * 3 * (1 - p);
+                        y += (targetY - y) * pull - Math.sin(p * Math.PI) * 1.5;
+                        z += (targetZ - z) * pull;
+                        size = 1 - 0.85 * p;
                     }
+                    int color = kind == 0 ? 0x6A6A72 : kind == 1 ? 0x5A3A22 : kind == 2 ? 0x2E6A2A : 0x3C7A30;
+                    cube(graphics, cx, horizon, x, y, z, size, color);
                 }
-            }
-            // Trümmer
-            for (int i = 0; i < 90; i++) {
-                double angle = random.nextDouble() * Math.PI * 2;
-                double speed = 3 + random.nextDouble() * 9;
-                int px = (int) (cx + Math.cos(angle) * speed * since);
-                int py = (int) (cy + Math.sin(angle) * speed * since + 0.12 * since * since);
-                int s = 2 + random.nextInt(6);
-                int grey = 60 + random.nextInt(120);
-                graphics.fill(px - s, py - s, px + s, py + s, 0xFF000000 | grey * 0x010101);
-            }
-            // Weißer Blitz beim Aufprall
-            if (since < 12) {
-                graphics.fill(-20, -20, width + 20, height + 20, (int) (255 * (1 - since / 12)) << 24 | 0xFFFFFF);
-            }
-        }
-        graphics.pose().popMatrix();
 
-        if (time > BLACK) {
+            // Das Loch explodiert.
+            if (time > IMPACT) {
+                double part = (time - IMPACT) / (BLACK - IMPACT);
+                circle(graphics, cx, holeY, part * part * max, 0xFF000000);
+                ring(graphics, cx, holeY, (time - IMPACT) * 16, 0xFFFFFFFF);
+                ring(graphics, cx, holeY, (time - IMPACT) * 10 - 30, 0xC0B060FF);
+                if (time < IMPACT + 12)
+                    graphics.fill(-20, -20, width + 20, height + 20,
+                            (int) (255 * (1 - (time - IMPACT) / 12)) << 24 | 0xFFFFFF);
+            }
+            graphics.pose().popMatrix();
+        } else {
+            graphics.fill(0, 0, width, height, 0xFF000000);
             // Augen öffnen sich in der Dunkelheit.
-            for (int i = 0; i < 12; i++) {
+            for (int i = 0; i < 14; i++) {
                 int ex = random.nextInt(Math.max(1, width - 20)) + 10;
                 int ey = random.nextInt(Math.max(1, height - 20)) + 10;
-                if (time < BLACK + 5 + i * 4 || (ticks + i * 11) % 30 < 3) continue;
+                if (time < BLACK + 8 + i * 4 || (ticks + i * 11) % 30 < 3) continue;
                 graphics.fill(ex - 5, ey, ex - 2, ey + 3, 0xFFFFFFFF);
                 graphics.fill(ex + 2, ey, ex + 5, ey + 3, 0xFFFFFFFF);
             }
             float grow = Math.min(1.0F, (time - BLACK) / 20);
-            float scale = 7.0F - 3.0F * grow;
             graphics.pose().pushMatrix();
-            graphics.pose().translate(cx, cy);
-            graphics.pose().scale(scale);
-            graphics.centeredText(font, "BLOCKVOID", 0, -10, (int) (255 * grow) << 24 | 0xFFFFFF);
+            graphics.pose().translate(cx, height / 2.0F);
+            graphics.pose().scale(7.0F - 3.0F * grow);
+            graphics.centeredText(font, "BLOCKVOID", 0, -6, (int) (255 * grow) << 24 | 0xFFFFFF);
             graphics.pose().popMatrix();
-            if (time > BLACK + 30) {
-                graphics.centeredText(font, "Finde das Licht...", cx, cy + 30, 0xFFAAAAAA);
-            }
+            if (time > BLACK + 30) graphics.centeredText(font, "Finde das Licht...", cx, height / 2 + 30, 0xFFAAAAAA);
         }
         // Kinobalken
         int bar = (int) (Math.min(1.0F, time / 20) * height / 9);
         graphics.fill(0, 0, width, bar, 0xFF000000);
         graphics.fill(0, height - bar, width, height, 0xFF000000);
+    }
+
+    // Ein Würfel in Perspektive: Vorderseite, Oberseite und die sichtbare Seite.
+    private void cube(GuiGraphicsExtractor graphics, int cx, int horizon,
+                      double x, double y, double z, double size, int color) {
+        double f = height * 0.9;
+        double back = z + size;
+        int left = (int) (cx + x * f / z), right = (int) Math.ceil(cx + (x + size) * f / z);
+        int top = (int) (horizon + y * f / z), bottom = (int) Math.ceil(horizon + (y + size) * f / z);
+        if (right < 0 || left > width || top > height || bottom < 0) return;
+        double fog = Math.max(0.2, Math.min(1, 1.25 - z / 18));
+        if (y > 0) {   // Oberseite
+            int far = (int) (horizon + y * f / back);
+            int step = Math.max(1, (top - far) / 10);
+            for (int row = far; row < top; row += step) {
+                double depth = y * f / Math.max(1, row - horizon);
+                graphics.fill((int) (cx + x * f / depth), row, (int) Math.ceil(cx + (x + size) * f / depth),
+                        Math.min(top, row + step), shade(color, fog * 1.3));
+            }
+        }
+        double side = x > 0 ? x : x + size < 0 ? x + size : 0;
+        if (side != 0) {
+            int near = (int) (cx + side * f / z);
+            int far = (int) (cx + side * f / back);
+            int step = Math.max(1, Math.abs(near - far) / 10);
+            for (int column = Math.min(near, far); column < Math.max(near, far); column += step) {
+                double depth = side * f / (column == cx ? 1 : column - cx);
+                graphics.fill(column, (int) (horizon + y * f / depth),
+                        Math.min(Math.max(near, far), column + step),
+                        (int) Math.ceil(horizon + (y + size) * f / depth), shade(color, fog * 0.65));
+            }
+        }
+        graphics.fill(left, top, right, bottom, shade(color, fog * 0.35));
+        graphics.fill(left + 1, top + 1, right - 1, bottom - 1, shade(color, fog * 0.95));
+    }
+
+    private static int shade(int color, double light) {
+        int r = (int) Math.min(255, (color >> 16 & 255) * light);
+        int g = (int) Math.min(255, (color >> 8 & 255) * light);
+        int b = (int) Math.min(255, (color & 255) * light);
+        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     // Kreis aus waagerechten Streifen.
@@ -168,15 +216,6 @@ public class DarkScreen extends Screen {
             int y = (int) (cy + Math.sin(i * Math.PI / 120) * radius);
             graphics.fill(x - 4, y - 4, x + 4, y + 4, color);
         }
-    }
-
-    // Ein Stein aus 8 x 8 Pixeln, Mitte bei x/y.
-    private void stone(GuiGraphicsExtractor graphics, int cx, int cy, int size) {
-        int[] shades = {0xFF4B4B4B, 0xFF6F6F6F, 0xFF8F8F8F, 0xFF5A5A5A};
-        for (int x = 0; x < 8; x++)
-            for (int y = 0; y < 8; y++)
-                graphics.fill(cx + (x - 4) * size, cy + (y - 4) * size, cx + (x - 3) * size, cy + (y - 3) * size,
-                        shades[(x * 7 + y * 3 + x * y) % 4]);
     }
 
     @Override

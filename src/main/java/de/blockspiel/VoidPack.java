@@ -96,8 +96,6 @@ final class VoidPack {
                 else {
                     if (name.equals("terrain")) code = zoneInput(code);
                     code = gray(code, name.equals("terrain"));
-                    if (name.equals("item")) code = code.replace("fragColor.rgb = vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)));",
-                            "if (abs(texture(Sampler0, texCoord0).a * 255.0 - 251.0) < 0.5) fragColor = vec4(texture(Sampler0, texCoord0).rgb, 1.0);\n    else fragColor.rgb = vec3(dot(fragColor.rgb, vec3(0.299, 0.587, 0.114)));");
                 }
                 Files.writeString(folder.resolve(name + ".fsh"), code);
             }
@@ -142,8 +140,7 @@ final class VoidPack {
                     float mark = texel.a * 255.0;
                     bool shown = FogSkyEnd < 1.0 && sphericalVertexDistance <= FogSkyEnd * 100.0;
                     vec3 weights = vec3(0.299, 0.587, 0.114);
-                    if (abs(mark - 251.0) < 0.5) fragColor = vec4(texel.rgb, 1.0);
-                    else if (abs(mark - 252.0) < 0.5) fragColor = vec4(1.0);
+                    if (abs(mark - 252.0) < 0.5) fragColor = vec4(1.0);
                     else if (abs(mark - 253.0) < 0.5)
                         fragColor.rgb = shown ? vec3(dot(texel.rgb, weights)) : vec3(0.0);
                     else fragColor.rgb = vec3(dot(fragColor.rgb, weights));
