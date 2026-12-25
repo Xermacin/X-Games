@@ -96,6 +96,7 @@ final class VoidPack {
                 else {
                     if (name.equals("terrain")) code = zoneInput(code);
                     code = gray(code, name.equals("terrain"));
+                    if (name.equals("terrain")) code = scan(code);
                 }
                 Files.writeString(folder.resolve(name + ".fsh"), code);
             }
@@ -123,7 +124,8 @@ final class VoidPack {
         try (InputStream in = original.open()) {
             String code = new String(in.readAllBytes(), StandardCharsets.UTF_8)
                     .replace("void main()", "layout(location = 5) out float zoneColor;\n\nvoid main()")
-                    .replace("texCoord0 = UV0;", "texCoord0 = UV0;\n" + check);
+                    .replace("void main()", "layout(location = 6) out vec3 scanPos;\n\nvoid main()")
+                    .replace("texCoord0 = UV0;", "texCoord0 = UV0;\nscanPos = Position;\n" + check);
             Files.writeString(folder.resolve("terrain.vsh"), code);
         }
     }
@@ -144,9 +146,34 @@ final class VoidPack {
                     else if (abs(mark - 253.0) < 0.5)
                         fragColor.rgb = shown ? vec3(dot(texel.rgb, weights)) : vec3(0.0);
                     else fragColor.rgb = vec3(dot(fragColor.rgb, weights));
+                    if (FogSkyEnd < 0.0 && sphericalVertexDistance <= -FogSkyEnd * 100.0)
+                        fragColor.rgb = vec3(0.2, 0.75, 0.85);
                 #endif
                 }
                 """;
+    }
+
+    private static String scan(String code) {
+        return code.replace("void colored_main()", "layout(location = 6) in vec3 scanPos;\n\nvoid colored_main()")
+                .replace("colored_main();\n", """
+                        colored_main();
+                        #ifndef OIT_ALPHA_ONLY
+                        float reach = -FogSkyEnd * 100.0;
+                        if (FogSkyEnd < 0.0 && sphericalVertexDistance <= reach) {
+                            // Astral-Scan: nur die Blockkanten leuchten.
+                            vec3 d = min(fract(scanPos), 1.0 - fract(scanPos));
+                            float second = max(min(d.x, d.y), min(max(d.x, d.y), d.z));
+                            float width = clamp(sphericalVertexDistance * 0.0025, 0.03, 0.12);
+                            float line = 1.0 - smoothstep(width * 0.5, width, second);
+                            vec3 near = vec3(0.3, 1.0, 1.0);
+                            vec3 far = vec3(0.65, 0.35, 1.0);
+                            vec3 astral = mix(near, far, clamp(sphericalVertexDistance / 48.0, 0.0, 1.0));
+                            float front = 1.0 - smoothstep(0.0, 4.0, reach - sphericalVertexDistance);
+                            if (reach > 63.0) front = 0.0;
+                            fragColor.rgb = vec3(0.015, 0.0, 0.05) + astral * line + astral * front * 0.8;
+                        } else
+                        #endif
+                        """);
     }
 
     private static String zoneInput(String code) {

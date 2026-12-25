@@ -124,6 +124,8 @@ public class Blockspiel implements ModInitializer {
 
     public static volatile boolean voidActive;
     static volatile int voidVersion;
+    public static volatile long scanStart;    // Zeitpunkt der Lichtwelle, 0 = keine
+    private final Shards shards = new Shards();
     public static volatile int revealRadius;   // Horn: so weit sind die Mobs sichtbar, 0 = aus
     public static volatile boolean fog;        // ganz leichter Nebel
     // Farbzonen der aktuellen Dimension: x, y, z, Radius.
@@ -525,6 +527,7 @@ public class Blockspiel implements ModInitializer {
 
     private void tickVoid(MinecraftServer server) {
         if (zone(server) != shownZone) publishZones(server);
+        shards.tick(server);
         if (voidBlock != null && server.getTickCount() % 40 == 0) {
             // Zu weit weg: neue Umrandungen in der Nähe, die Zeit läuft weiter.
             boolean close = server.getPlayerList().getPlayers().stream()
@@ -1038,6 +1041,7 @@ public class Blockspiel implements ModInitializer {
         voidMode = false;
         voidActive = false;
         voidBlock = null;
+        shards.clear();
         found.clear();
         zones.clear();
         colorZones = List.of();
