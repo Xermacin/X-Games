@@ -65,13 +65,13 @@ final class VoidFx {
         }
         if (running && ++scan % 20 == 0) burnPlaced();
         ghosts.entrySet().removeIf(e -> {
-            boolean gone = !near.contains(e.getKey()) || !e.getKey().isAlive()
+            boolean gone = !near.contains(e.getKey()) || !e.getKey().isAlive() || e.getKey().isInvisible()
                     || e.getValue().stream().anyMatch(Entity::isRemoved);
             if (gone) e.getValue().forEach(Entity::discard);
             return gone;
         });
         for (Mob mob : near) {
-            if (!mob.isAlive()) continue;
+            if (!mob.isAlive() || mob.isInvisible()) continue;
             // Im Nether greift nichts an.
             if (mob.level().dimension() == Level.NETHER) mob.setTarget(null);
             List<Entity> parts = ghosts.computeIfAbsent(mob, m -> create(server, m));
@@ -168,17 +168,23 @@ final class VoidFx {
         });
     }
 
-    // Infizierter Look: schwarze Zipfel, die vom Mob herunterhängen.
+    // Infizierter Look: spitze schwarze Zacken, die aus dem Rücken wachsen.
     private List<Entity> create(MinecraftServer server, Mob mob) {
-        float h = Math.max(0.5F, mob.getBbHeight());
+        float h = Math.max(0.4F, mob.getBbHeight());
         float w = Mth.clamp(mob.getBbWidth(), 0.4F, 1.4F);
-        float[][] spots = {{-0.5F, 0.1F, 0.4F}, {0.5F, -0.2F, 0.3F}, {-0.25F, -0.5F, 0.35F},
-                {0.2F, -0.5F, 0.22F}, {0.45F, 0.35F, 0.45F}, {-0.45F, -0.3F, 0.25F}};
+        boolean upright = h > w * 1.6F;   // Zweibeiner oder Vierbeiner
         List<Entity> parts = new ArrayList<>();
-        for (float[] spot : spots) {
-            float length = h * spot[2];
-            box(server, mob, parts, spot[0] * w - 0.035F, h * 0.55F - length, spot[1] * w - 0.035F,
-                    0.07F, length, 0.07F);
+        for (int i = 0; i < 4; i++) {
+            float x = (i % 2 == 0 ? -0.12F : 0.12F) * w;
+            float y = upright ? h * (0.72F - i * 0.09F) : h * 0.8F;
+            float z = upright ? -w * 0.2F : w * (0.4F - i * 0.27F);
+            float size = (upright ? h * 0.1F : h * 0.14F) * (i == 1 || i == 2 ? 1.3F : 1.0F);
+            // Drei immer dünnere Stücke ergeben eine Spitze, schräg nach hinten oben.
+            for (int part = 0; part < 3; part++) {
+                float thick = 0.11F - part * 0.035F;
+                box(server, mob, parts, x - thick / 2, y + part * size * (upright ? 0.55F : 0.9F),
+                        z - part * size * (upright ? 0.8F : 0.35F) - thick / 2, thick, size, thick);
+            }
         }
         return parts;
     }

@@ -145,7 +145,7 @@ final class Stalker {
         String id = player.getStringUUID();
         // Kamera fährt langsam auf den Spawn zu.
         double back = 9 - 4.0 * scene / CUTSCENE;
-        run(server, "tp " + id + " " + (spawn.getX() + 0.5) + " " + (spawn.getY() + 3) + " "
+        run(server, "execute at " + id + " run tp " + id + " " + (spawn.getX() + 0.5) + " " + (spawn.getY() + 3) + " "
                 + (spawn.getZ() + 0.5 + back) + " facing " + (spawn.getX() + 0.5) + " " + (spawn.getY() + 1)
                 + " " + (spawn.getZ() + 0.5));
         if (scene == 40) {
@@ -164,7 +164,7 @@ final class Stalker {
     }
 
     private void endScene(MinecraftServer server, ServerPlayer player) {
-        run(server, "tp " + player.getStringUUID() + " " + backX + " " + backY + " " + backZ
+        run(server, "execute at " + player.getStringUUID() + " run tp " + player.getStringUUID() + " " + backX + " " + backY + " " + backZ
                 + " " + backYaw + " " + backPitch);
         run(server, "gamemode " + (creative ? "creative " : "survival ") + player.getStringUUID());
     }
